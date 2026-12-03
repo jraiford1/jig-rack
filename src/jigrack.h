@@ -281,7 +281,7 @@ typedef struct {
 } DesktopState;
 BOOL desktops_available(void);                       /* can Jig Rack reach Windows' desktops on this build? */
 int  desktops_list(GUID *ids, wchar_t (*names)[64], int max);   /* in Task View's order; -1 if it can't */
-void desktops_menu_label(int n, const wchar_t *name, wchar_t *out, int cch);   /* "&2  LT LL287CJ", "&1  Desktop 1" */
+void desktops_menu_label(int n, const wchar_t *name, wchar_t *out, int cch);   /* "&2  Project Alpha", "&1  Desktop 1" */
 void desktops_window_state(HWND w, DesktopState *s);
 BOOL desktops_pin_window(HWND w, BOOL on);           /* this window only, on all desktops or not */
 BOOL desktops_move_window(HWND w, const GUID *to);
