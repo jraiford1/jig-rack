@@ -13,9 +13,11 @@ If something here gets in the way of what you want to build, open an issue and a
 - Options inside a feature (how often, which folders) belong to it and can have sensible defaults once it's on.
 - A tray menu command that does nothing until it's chosen can be in the menu without a switch.
 
-## Settings are configuration
+## Only the person changes the settings
 
-Settings change only when the person edits them. Jig Rack never rewrites them by itself to match what it sees.
+Jig Rack saves settings only when the person changes one: in the Settings window, or with a choice that is itself a
+setting, such as picking a sort in the Downloads jump list. A feature never saves settings on its own. For example,
+moving a window that Workspace placed doesn't change the Workspace layout.
 
 ## Be gentle with the PC
 
