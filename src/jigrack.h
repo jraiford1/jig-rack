@@ -85,6 +85,7 @@ typedef struct {
     Rule rules[MAX_RULES];
     int dlButton;               /* Downloads: a button on the taskbar */
     int dlAllMonitors;          /* on every monitor's taskbar, not just the main one */
+    int dlAllDesktops;          /* on every virtual desktop's taskbar, not just the one Jig Rack started on */
     wchar_t dlIcon[MAX_PATH + 16];  /* "path,index" (a negative index is a resource ID); "" = Windows' Downloads icon */
     wchar_t dlFolder[MAX_PATH]; /* "" = the Downloads folder */
     int dlCount;                /* how many of the newest items the panel shows */

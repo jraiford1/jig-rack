@@ -1091,6 +1091,7 @@ static void dl_fill(HWND pg)
     g_filling = TRUE;
     CheckDlgButton(pg, IDC_DL_BUTTON, g_set.dlButton ? BST_CHECKED : BST_UNCHECKED);
     CheckDlgButton(pg, IDC_DL_ALLMON, g_set.dlAllMonitors ? BST_CHECKED : BST_UNCHECKED);
+    CheckDlgButton(pg, IDC_DL_ALLDESKTOPS, g_set.dlAllDesktops ? BST_CHECKED : BST_UNCHECKED);
     wchar_t folder[MAX_PATH];
     downloads_folder(folder, MAX_PATH);
     SetDlgItemTextW(pg, IDC_DL_FOLDER, folder);
@@ -1101,7 +1102,7 @@ static void dl_fill(HWND pg)
     HICON old = (HICON)SendDlgItemMessageW(pg, IDC_DL_ICON, STM_SETICON,
                                            (WPARAM)downloads_load_icon(GetSystemMetricsForDpi(SM_CXICON, GetDpiForWindow(pg))), 0);
     if (old) DestroyIcon(old);
-    static const int deps[] = { IDC_DL_ALLMON, IDC_DL_ICONLABEL, IDC_DL_ICON, IDC_DL_CHANGEICON, IDC_DL_DEFICON,
+    static const int deps[] = { IDC_DL_ALLMON, IDC_DL_ALLDESKTOPS, IDC_DL_ICONLABEL, IDC_DL_ICON, IDC_DL_CHANGEICON, IDC_DL_DEFICON,
                                 IDC_DL_FOLDERLABEL, IDC_DL_FOLDER, IDC_DL_BROWSE, IDC_DL_DEFFOLDER, IDC_DL_COUNTLABEL,
                                 IDC_DL_COUNT, IDC_DL_COUNTNOTE, IDC_DL_SORTLABEL, IDC_DL_SORT, IDC_DL_ORDER };
     for (int k = 0; k < (int)ARRAYSIZE(deps); k++) EnableWindow(GetDlgItem(pg, deps[k]), g_set.dlButton);
@@ -1177,6 +1178,10 @@ static INT_PTR CALLBACK downloads_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             return TRUE;
         case IDC_DL_ALLMON:
             g_set.dlAllMonitors = IsDlgButtonChecked(h, IDC_DL_ALLMON) == BST_CHECKED;
+            save_and_apply(APPLY_DOWNLOADS);
+            return TRUE;
+        case IDC_DL_ALLDESKTOPS:
+            g_set.dlAllDesktops = IsDlgButtonChecked(h, IDC_DL_ALLDESKTOPS) == BST_CHECKED;
             save_and_apply(APPLY_DOWNLOADS);
             return TRUE;
         case IDC_DL_CHANGEICON:

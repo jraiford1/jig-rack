@@ -71,6 +71,7 @@ void settings_defaults(Settings *s)
     s->showMeter = 1;
     s->lowPercent = 20;
     s->dlAllMonitors = 1;
+    s->dlAllDesktops = 1;
     s->dlCount = 20;
     s->dlDescending = 1;                    /* newest first */
     s->nextAppId = 1;
@@ -120,6 +121,7 @@ void settings_load(Settings *s)
 
     s->dlButton = get_int(L"Downloads", L"Button", 0) != 0;
     s->dlAllMonitors = get_int(L"Downloads", L"AllMonitors", 1) != 0;
+    s->dlAllDesktops = get_int(L"Downloads", L"AllDesktops", 1) != 0;
     get_str(L"Downloads", L"Icon", s->dlIcon, ARRAYSIZE(s->dlIcon));
     get_str(L"Downloads", L"Folder", s->dlFolder, MAX_PATH);
     s->dlCount = get_int(L"Downloads", L"Count", 20);
@@ -258,6 +260,7 @@ BOOL settings_save(const Settings *s)
     ok &= put_int(L"Mouse", L"Low", s->lowPercent);
     ok &= put_int(L"Downloads", L"Button", s->dlButton);
     ok &= put_int(L"Downloads", L"AllMonitors", s->dlAllMonitors);
+    ok &= put_int(L"Downloads", L"AllDesktops", s->dlAllDesktops);
     ok &= put(L"Downloads", L"Icon", s->dlIcon);
     ok &= put(L"Downloads", L"Folder", s->dlFolder);
     ok &= put_int(L"Downloads", L"Count", s->dlCount);
