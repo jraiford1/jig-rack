@@ -761,6 +761,8 @@ static void test_settings_file(void)
     wcscpy_s(a.rules[2].monitor, 256, L"\\\\?\\DISPLAY#GSM5BBF#5&2f1c2c1b&0&UID4352#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}");
     wcscpy_s(a.rules[2].monitorName, 64, L"\x00c9cran LG");
     a.agentsOn = 1;
+    a.tidyOn = 1;
+    a.tidyHours = 6;
     BOOL saved = settings_save(&a);
     settings_load(&b);
     BOOL same = saved && a.mouseType == b.mouseType && a.productId == b.productId && a.deviceIndex == b.deviceIndex &&
@@ -770,7 +772,8 @@ static void test_settings_file(void)
                 a.dlSort == b.dlSort && a.appCount == b.appCount &&
                 memcmp(a.apps, b.apps, a.appCount * sizeof(App)) == 0 && a.nextAppId == b.nextAppId &&
                 a.layoutCount == b.layoutCount && memcmp(a.layouts, b.layouts, a.layoutCount * sizeof(Layout)) == 0 &&
-                memcmp(a.rules, b.rules, sizeof a.rules) == 0 && a.agentsOn == b.agentsOn;
+                memcmp(a.rules, b.rules, sizeof a.rules) == 0 && a.agentsOn == b.agentsOn && a.tidyOn == b.tidyOn &&
+                a.tidyHours == b.tidyHours;
     EXPECT(same, "settings file: saved and read back the same (3 rules, non-ASCII names)");
     a.ruleCount = 1;
     settings_save(&a);
@@ -780,8 +783,8 @@ static void test_settings_file(void)
     settings_load(&b);
     EXPECT(b.mouseType == MOUSE_NONE && b.ruleCount == 0 && b.lowPercent == 20 && b.appCount == 0 && b.layoutCount == 0 &&
            !b.dlButton && b.dlAllMonitors && b.dlCount == 20 && b.dlSort == DL_SORT_ADDED && !b.dlIcon[0] && !b.dlFolder[0] &&
-           !b.agentsOn,
-           "no settings file: the defaults (nothing set up: no hot corners, no Downloads button, no apps, no agents)");
+           !b.agentsOn && !b.tidyOn && b.tidyHours == 1,
+           "no settings file: the defaults (nothing set up: no hot corners, no Downloads button, no apps, no agents, no tidy)");
     settings_use_file(old);
 }
 
@@ -1160,6 +1163,126 @@ static void test_agents(void)
     agents_use_registry(L"");
 }
 
+/* Desktop tidy: where things go, and a run and its undo in a scratch folder. */
+static void make_file(const wchar_t *dir, const wchar_t *name, BOOL old)
+{
+    wchar_t p[MAX_PATH];
+    swprintf_s(p, MAX_PATH, L"%s\\%s", dir, name);
+    HANDLE h = CreateFileW(p, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
+    if (h == INVALID_HANDLE_VALUE) return;
+    if (old) {                                                /* last written a day ago */
+        FILETIME ft;
+        GetSystemTimeAsFileTime(&ft);
+        ULARGE_INTEGER u = { ft.dwLowDateTime, ft.dwHighDateTime };
+        u.QuadPart -= 24ULL * 3600 * 10000000;
+        ft.dwLowDateTime = u.LowPart; ft.dwHighDateTime = u.HighPart;
+        SetFileTime(h, NULL, NULL, &ft);
+    }
+    CloseHandle(h);
+}
+
+/* The self-test's own scratch folder, gone (no Recycle Bin). */
+static void remove_tree(const wchar_t *dir)
+{
+    if (!wcsstr(dir, L"jigrack-selftest-")) return;          /* only ever the scratch folder */
+    SHFILEOPSTRUCTW op = { 0 };
+    wchar_t from[MAX_PATH + 2] = { 0 };
+    wcscpy_s(from, MAX_PATH, dir);                            /* double-null terminated */
+    op.wFunc = FO_DELETE;
+    op.pFrom = from;
+    op.fFlags = FOF_NO_UI;
+    SHFileOperationW(&op);
+}
+
+static BOOL exists_in(const wchar_t *dir, const wchar_t *rel)
+{
+    wchar_t p[MAX_PATH];
+    swprintf_s(p, MAX_PATH, L"%s\\%s", dir, rel);
+    return GetFileAttributesW(p) != INVALID_FILE_ATTRIBUTES;
+}
+
+static void test_tidy(void)
+{
+    static const struct { const wchar_t *name; BOOL dir; const wchar_t *to; } cases[] = {
+        { L"M0766-v01-build-26_(SQCCharting).zip", FALSE, L"Builds\\M0766" },
+        { L"p0697-v01-Build-022_(PostgreSQLTools)", TRUE, L"Builds\\P0697" },
+        { L"T0080v1.3_Build_005_(DataScienceEngine).zip", FALSE, L"Builds\\T0080" },
+        { L"t_buttongroup_t0080.obj", FALSE, L"Other" },
+        { L"LI_LW8.war", FALSE, L"Builds" },
+        { L"node-v26.13.0-x64.msi", FALSE, L"Installers" },
+        { L"Your trip (IGU - PHL).PDF", FALSE, L"Documents" },
+        { L"drift_slide.pptx", FALSE, L"Presentations" },
+        { L"Screenshot 2026-11-16 093021.png", FALSE, L"Images & Video" },
+        { L"DB.LOG", FALSE, L"Logs" },
+        { L"Some folder", TRUE, L"Other" },
+        { L"no extension", FALSE, L"Other" },
+        { L"Obsidian.lnk", FALSE, NULL },
+        { L"desktop.ini", FALSE, NULL },
+        { L"big.zip.crdownload", FALSE, NULL },
+        { L"Images & Video", TRUE, NULL },
+        { L"builds", TRUE, NULL },
+    };
+    wchar_t got[MAX_PATH], what[300];
+    for (int i = 0; i < (int)ARRAYSIZE(cases); i++) {
+        BOOL moves = tidy_destination(cases[i].name, cases[i].dir, got, MAX_PATH);
+        swprintf_s(what, ARRAYSIZE(what), L"tidy: %s -> %s", cases[i].name, cases[i].to ? cases[i].to : L"(stays)");
+        char w8[400];
+        WideCharToMultiByte(CP_UTF8, 0, what, -1, w8, sizeof w8, NULL, NULL);
+        EXPECT(cases[i].to ? moves && !wcscmp(got, cases[i].to) : !moves, w8);
+    }
+
+    wchar_t dir[MAX_PATH], moves[MAX_PATH], sub[MAX_PATH];
+    GetTempPathW(MAX_PATH, dir);
+    wcscat_s(dir, MAX_PATH, L"jigrack-selftest-tidy");
+    swprintf_s(moves, MAX_PATH, L"%s-moves.txt", dir);
+    remove_tree(dir);                                         /* left over from an interrupted run */
+    CreateDirectoryW(dir, NULL);
+    DeleteFileW(moves);
+    tidy_use_moves_file(moves);
+    make_file(dir, L"M0686-v01-Build-302_(LabWare9).zip", TRUE);
+    make_file(dir, L"get.pdf", TRUE);
+    make_file(dir, L"Notes.lnk", TRUE);
+    make_file(dir, L"just saved.txt", FALSE);                 /* changed now: waits */
+    swprintf_s(sub, MAX_PATH, L"%s\\Documents", dir);         /* a name already taken in its folder */
+    CreateDirectoryW(sub, NULL);
+    make_file(sub, L"get.pdf", TRUE);
+    swprintf_s(sub, MAX_PATH, L"%s\\M0542-v03-Build-012_(DebugTools)", dir);
+    CreateDirectoryW(sub, NULL);
+    make_file(sub, L"inside.st", TRUE);
+    HANDLE hd = CreateFileW(sub, FILE_WRITE_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING,
+                            FILE_FLAG_BACKUP_SEMANTICS, NULL);  /* the folder itself last changed a day ago */
+    if (hd != INVALID_HANDLE_VALUE) {
+        FILETIME ft;
+        GetSystemTimeAsFileTime(&ft);
+        ULARGE_INTEGER u = { ft.dwLowDateTime, ft.dwHighDateTime };
+        u.QuadPart -= 24ULL * 3600 * 10000000;
+        ft.dwLowDateTime = u.LowPart; ft.dwHighDateTime = u.HighPart;
+        SetFileTime(hd, NULL, NULL, &ft);
+        CloseHandle(hd);
+    }
+    TidyResult r;
+    tidy_run(dir, TRUE, &r);
+    EXPECT(r.moved == 3 && exists_in(dir, L"get.pdf"), "tidy: a dry run counts and moves nothing");
+    tidy_run(dir, FALSE, &r);
+    EXPECT(r.moved == 3 && r.recent == 1 && r.failed == 0, "tidy: three filed, the one just saved waits");
+    EXPECT(exists_in(dir, L"Builds\\M0686\\M0686-v01-Build-302_(LabWare9).zip") &&
+           exists_in(dir, L"Builds\\M0542\\M0542-v03-Build-012_(DebugTools)\\inside.st") &&
+           exists_in(dir, L"Documents\\get (2).pdf") && exists_in(dir, L"Documents\\get.pdf") &&
+           exists_in(dir, L"Notes.lnk") && exists_in(dir, L"just saved.txt"),
+           "tidy: build zip and folder by module, a taken name gets (2), the shortcut stays");
+    wchar_t run[32];
+    EXPECT(tidy_can_undo(run, 32), "tidy: there's a run to undo");
+    tidy_undo(&r);
+    EXPECT(r.moved == 3 && r.failed == 0 && exists_in(dir, L"get.pdf") && exists_in(dir, L"M0542-v03-Build-012_(DebugTools)\\inside.st") &&
+           exists_in(dir, L"M0686-v01-Build-302_(LabWare9).zip") && exists_in(dir, L"Documents\\get.pdf"),
+           "tidy: undo puts the three back");
+    EXPECT(!tidy_can_undo(run, 32), "tidy: and then there's nothing to undo");
+
+    remove_tree(dir);
+    DeleteFileW(moves);
+    tidy_use_moves_file(L"");
+}
+
 int hotcorner_selftest(void)
 {
     Settings saved = g_set;
@@ -1176,6 +1299,7 @@ int hotcorner_selftest(void)
     test_workspace();
     test_rescue();
     test_agents();
+    test_tidy();
     trace("selftest done: %d failure(s)", g_fails);
     g_set = saved;
     return g_fails;

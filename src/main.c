@@ -7,6 +7,7 @@
  *   - Workspace jig (workspace.c): one click starts the standard apps and puts their windows in place.
  *   - Off-screen rescue (rescue.c): a tray command moves windows whose title bar is out of reach back onto a monitor.
  *   - Agent desktops (agents.c): a LabWare image's windows stay on the desktop of the agent terminal driving it.
+ *   - Desktop tidy (tidy.c): files loose desktop items into a few folders on it, hourly or from the tray, with undo.
  * Right-click the tray icon for Settings (settingswnd.c), saved in %APPDATA%\Jig Rack\settings.ini (settings.c).
  *
  * Copyright (C) 2026 Jon Raiford
@@ -32,6 +33,8 @@
 #define ID_WORKSPACE 4
 #define ID_RESCUE    5
 #define ID_DESKTOP   6
+#define ID_TIDY      7
+#define ID_UNTIDY    8
 #define ID_EJECT     100                           /* + the drive's index in the menu's list */
 
 /* ---------------------------------------------------------------- log ----------------------------------------- */
@@ -216,6 +219,9 @@ static void tray_menu(HWND hwnd)
     }                                               /* the drives right in the menu: one click to eject */
     AppendMenuW(m, MF_STRING, ID_RESCUE, L"&Rescue off-screen windows");
     if (desktops_available()) AppendMenuW(m, MF_STRING, ID_DESKTOP, L"&Move window to desktop");
+    AppendMenuW(m, MF_STRING, ID_TIDY, L"&Tidy the desktop");
+    wchar_t run[32];
+    if (tidy_can_undo(run, 32)) AppendMenuW(m, MF_STRING, ID_UNTIDY, L"&Undo last tidy");
     AppendMenuW(m, MF_SEPARATOR, 0, NULL);
     for (int i = 0; i < nd; i++) AppendMenuW(m, MF_STRING, ID_EJECT + i, drives[i].label);
     if (nd > 1) AppendMenuW(m, MF_STRING, ID_EJECT_ALL, L"Eject &all disks");
@@ -230,6 +236,10 @@ static void tray_menu(HWND hwnd)
     if (cmd == ID_WORKSPACE) workspace_launch(hwnd);
     else if (cmd == ID_RESCUE) rescue_now();
     else if (cmd == ID_DESKTOP) desktops_pick(g_inst, hwnd);
+    else if (cmd == ID_TIDY || cmd == ID_UNTIDY) {
+        if (!tidy_async(hwnd, cmd == ID_TIDY ? TIDY_NOW : TIDY_UNDO))
+            tray_notify(FALSE, L"Still tidying", L"Wait for the desktop tidy that's running to finish.");
+    }
     else if (cmd == ID_SETTINGS) settings_window_open(g_inst);
     else if (cmd == ID_EXIT) DestroyWindow(hwnd);
     else if (cmd == ID_EJECT_ALL || (cmd >= ID_EJECT && cmd < ID_EJECT + nd)) {
@@ -260,7 +270,15 @@ static LRESULT CALLBACK wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         security_refresh(hwnd, FALSE);
         agents_init(hwnd);
         agents_apply();
+        tidy_apply(hwnd, TRUE);
         return 0;
+    case WM_TIDIED: {
+        TidyResult *r = (TidyResult *)lp;
+        tidy_report(r);
+        HeapFree(GetProcessHeap(), 0, r);
+        if (settings_window()) settings_window_refresh();     /* the undo button */
+        return 0;
+    }
     case WM_AGENTS:                                         /* "--pair": an agent terminal took an image */
         agents_apply();
         if (settings_window()) settings_window_refresh();
@@ -304,6 +322,7 @@ static LRESULT CALLBACK wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         else if (wp == TIMER_WEEKDAY) weekday_refresh(hwnd);
         else if (wp == TIMER_AGENTS) agents_tick();
         else if (wp == TIMER_AGENTS_SOON) agents_soon();
+        else if (wp == TIMER_TIDY) tidy_tick(hwnd);
         return 0;
     case WM_TIMECHANGE:                                     /* the clock or the time zone changed */
         weekday_refresh(hwnd);
@@ -329,6 +348,7 @@ static LRESULT CALLBACK wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         if (g_alertShown) Shell_NotifyIconW(NIM_DELETE, &g_alert);
         trayicons_stop();
         agents_stop();
+        KillTimer(hwnd, TIMER_TIDY);
         KillTimer(hwnd, TIMER_WEEKDAY);
         if (g_icon) DestroyIcon(g_icon);
         if (g_dayIcon) DestroyIcon(g_dayIcon);
@@ -433,6 +453,14 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show_cmd)
             agents_describe(&a[i], d, ARRAYSIZE(d));
             trace("  %ls", d);
         }
+        CloseHandle(g_log);
+        return 0;
+    }
+    if (argv && (v = arg_after(argc, argv, L"--tidy")) != NULL) {   /* what a desktop tidy would file; moves nothing */
+        open_log(v);
+        CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
+        TidyResult r;
+        tidy_run(NULL, TRUE, &r);
         CloseHandle(g_log);
         return 0;
     }

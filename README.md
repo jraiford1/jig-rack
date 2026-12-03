@@ -264,10 +264,40 @@ that terminal's desktop.
   as it's shown. A timer catches a terminal moved to another desktop; it runs every 0.5 s, and only while a paired
   terminal is open. A window Explorer won't move is logged once and left alone.
 
+### Desktop tidy
+
+Downloads, builds, screenshots and installers pile up on the desktop. This jig files the loose items into a few
+folders on the desktop itself, so they're still one double-click away:
+
+| Folder | What goes there |
+|---|---|
+| `Builds\<module>` | anything named like a LabWare module or build (`M0766-v01-build-26_(SQCCharting).zip`, a `P0697-…` folder, `T0080v1.3_…`), by module; `.war` files go in `Builds` |
+| `Installers` | `.exe` `.msi` `.msix` |
+| `Documents` | `.pdf` `.docx` `.doc` `.txt` `.csv` `.xlsx` `.xls` `.md` `.rtf` |
+| `Presentations` | `.pptx` `.ppt` |
+| `Images & Video` | `.png` `.jpg` `.jpeg` `.gif` `.bmp` `.svg` `.webp` `.mp4` `.mov` `.webm` `.avi` |
+| `Logs` | `.log` |
+| `Other` | everything else, folders included |
+
+Right-click the tray icon and choose **Tidy the desktop**, or have it done on a schedule: **Settings → Desktop**,
+**Tidy the desktop every N hour(s)**. A scheduled tidy also runs 5 minutes after Jig Rack starts. **Undo last tidy**
+(in the tray menu, and on the tab) puts back what the last tidy filed. A notification says how many items were
+filed or put back; a scheduled tidy is quiet.
+
+- These stay where they are: shortcuts (`.lnk`, `.url`), the folders above, hidden and system files, downloads still
+  in progress (`.crdownload`, `.part` and the like), and anything changed in the last 10 minutes.
+- Each item is renamed into its folder, which never leaves the volume, so a OneDrive file that's only in the cloud
+  stays that way. If the name is taken, " (2)" is added. An item that's in use is left for next time.
+- Each move is written to `%LOCALAPPDATA%\Jig Rack\tidy-moves.txt` as it happens, so a tidy that was cut off can
+  still be undone. Undo puts back only what is still where the tidy put it and whose old place is free.
+- It runs on a worker thread, because on a OneDrive desktop a move can take seconds. The shared Public desktop isn't
+  touched.
+
 ## Tray menu and settings
 
 The tray icon is the Jig Rack icon (a workshop pegboard with a wrench and a screwdriver), or the mouse battery
 meter if you've chosen to show it. Right-click it for **Launch workspace** (once there are apps on the Workspace tab), **Rescue off-screen windows**, **Move window to desktop**,
+**Tidy the desktop** and **Undo last tidy** (after a tidy),
 **Eject** (one item per removable drive), **Settings…** and **Exit** (double-clicking the icon opens Settings too).
 
 **Settings** opens a window with a tab for each jig; its bottom-left corner shows the version (for example
@@ -306,6 +336,7 @@ builds again.
 | `src\trayicons.c` | The Tray icons jig: Windows' show/hide record for each tray icon, and Windows Security's status |
 | `src\rescue.c` | The off-screen rescue |
 | `src\agents.c` | The Agent desktops jig: the `--pair` hook, the image list and moving their windows |
+| `src\tidy.c` | The Desktop tidy jig: where each item goes, filing on a worker thread, and the undo |
 | `src\version.h` | The version (also in `src\jigrack.manifest`); a release zip is named `JigRack-<version>.zip` |
 | `src\icons.c` | The tray icons (GDI+), previews and the `.ico` |
 
@@ -326,7 +357,7 @@ ran) `HKCU\Software\JigRack`.
 
 | Command | What it does |
 |---|---|
-| `JigRack.exe --selftest <log file>` | Runs the hot corner rules on scripted cursor timelines against your real monitor layout, a settings-file round trip, the eject menu's text, the Downloads panel's choice and order of items (in a scratch folder) and where each Workspace position puts a window, where a drop snaps and which saved monitor setup matches, when a title bar is out of reach and where a lost window goes, how the Agents hook reads its input and picks an image (with a scratch AIApi registry), and writes the results to the log. Never acts. Expect `0 failure(s)`. |
+| `JigRack.exe --selftest <log file>` | Runs the hot corner rules on scripted cursor timelines against your real monitor layout, a settings-file round trip, the eject menu's text, the Downloads panel's choice and order of items (in a scratch folder) and where each Workspace position puts a window, where a drop snaps and which saved monitor setup matches, when a title bar is out of reach and where a lost window goes, how the Agents hook reads its input and picks an image (with a scratch AIApi registry), where Desktop tidy files each kind of item and a tidy and its undo (in a scratch folder), and writes the results to the log. Never acts. Expect `0 failure(s)`. |
 | `JigRack.exe --preview <folder>` | Writes the tray icons and the countdown overlay (with and without the battery warning) as PNGs and exits. |
 | `JigRack.exe --demo-countdown` | Shows the countdown at the first rule's corner, without any action. |
 | `JigRack.exe --snap-settings <folder>` | Opens the Settings window off-screen and saves each tab as a PNG. |
@@ -337,6 +368,7 @@ ran) `HKCU\Software\JigRack`.
 | `JigRack.exe --downloads <command>` | What the Downloads button's right-click menu runs: `sort-name`, `sort-kind`, `sort-added`, `sort-modified`, `open` or `settings`, passed to the running copy. |
 | `JigRack.exe --agents <log file>` | Lists the LabWare images, the terminal each is paired with and that terminal's desktop, in the log. Moves nothing. |
 | `JigRack.exe --pair` | The Claude Code hook (see Agent desktops): reads the hook's JSON on stdin and records which terminal is using which image. |
+| `JigRack.exe --tidy <log file>` | Lists what a desktop tidy would file, and where, in the log. Moves nothing. |
 | `JigRack.exe --offscreen <log file>` | Lists the windows the rescue would move, and where to, in the log. Moves nothing. |
 | `JigRack.exe --exit` | Closes the running copy cleanly. |
 | `JigRack.exe --write-ico <file>` | Writes the Jig Rack icon as a multi-size `.ico`. |

@@ -15,7 +15,7 @@
 #pragma comment(lib, "uxtheme.lib")
 #pragma comment(lib, "comdlg32.lib")
 
-enum { PAGE_MOUSE, PAGE_CORNERS, PAGE_DOWNLOADS, PAGE_WORKSPACE, PAGE_TRAY, PAGE_AGENTS, PAGES };
+enum { PAGE_MOUSE, PAGE_CORNERS, PAGE_DOWNLOADS, PAGE_WORKSPACE, PAGE_TRAY, PAGE_AGENTS, PAGE_TIDY, PAGES };
 
 static HINSTANCE g_inst;
 static HWND g_dlg, g_tab, g_pages[PAGES];
@@ -1311,10 +1311,73 @@ static INT_PTR CALLBACK agents_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     return FALSE;
 }
 
+/* ---------------------------------------------------------------- Desktop tab --------------------------------- */
+
+static void tidy_fill(HWND h)
+{
+    g_filling = TRUE;
+    CheckDlgButton(h, IDC_TD_ON, g_set.tidyOn ? BST_CHECKED : BST_UNCHECKED);
+    SetDlgItemInt(h, IDC_TD_HOURS, g_set.tidyHours, FALSE);
+    EnableWindow(GetDlgItem(h, IDC_TD_HOURS), g_set.tidyOn);
+    wchar_t run[32], t[80] = L"";
+    BOOL can = tidy_can_undo(run, 32);
+    if (can) swprintf_s(t, ARRAYSIZE(t), L"(puts back what the tidy at %s filed)", run);
+    SetDlgItemTextW(h, IDC_TD_LAST, t);
+    EnableWindow(GetDlgItem(h, IDC_TD_UNDO), can);
+    g_filling = FALSE;
+}
+
+static INT_PTR CALLBACK tidy_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
+{
+    (void)lp;
+    switch (msg) {
+    case WM_INITDIALOG:
+        SendDlgItemMessageW(h, IDC_TD_HOURS, EM_LIMITTEXT, 2, 0);
+        g_pages[PAGE_TIDY] = h;
+        tidy_fill(h);
+        return TRUE;
+    case WM_SHOWWINDOW:
+        if (wp) tidy_fill(h);
+        break;
+    case WM_COMMAND:
+        if (g_filling) break;
+        switch (LOWORD(wp)) {
+        case IDC_TD_ON:
+            g_set.tidyOn = IsDlgButtonChecked(h, IDC_TD_ON) == BST_CHECKED;
+            save_and_apply(0);
+            if (!g_snapshot) tidy_apply(tray_window(), FALSE);
+            tidy_fill(h);
+            return TRUE;
+        case IDC_TD_HOURS: {                               /* 1-24; anything else shows the number in use again */
+            BOOL ok;
+            UINT v = GetDlgItemInt(h, IDC_TD_HOURS, &ok, FALSE);
+            if (HIWORD(wp) == EN_CHANGE && ok && v >= 1 && v <= 24 && (int)v != g_set.tidyHours) {
+                g_set.tidyHours = (int)v;
+                save_and_apply(0);
+                if (!g_snapshot) tidy_apply(tray_window(), FALSE);
+            } else if (HIWORD(wp) == EN_KILLFOCUS && (!ok || v < 1 || v > 24)) {
+                g_filling = TRUE;
+                SetDlgItemInt(h, IDC_TD_HOURS, g_set.tidyHours, FALSE);
+                g_filling = FALSE;
+            }
+            return TRUE;
+        }
+        case IDC_TD_NOW:
+        case IDC_TD_UNDO:
+            if (!g_snapshot && !tidy_async(tray_window(), LOWORD(wp) == IDC_TD_NOW ? TIDY_NOW : TIDY_UNDO))
+                tray_notify(FALSE, L"Still tidying", L"Wait for the desktop tidy that's running to finish.");
+            return TRUE;
+        }
+        break;
+    }
+    return FALSE;
+}
+
 void settings_window_refresh(void)
 {
     if (g_pages[PAGE_DOWNLOADS]) dl_fill(g_pages[PAGE_DOWNLOADS]);
     if (g_pages[PAGE_AGENTS]) agents_fill(g_pages[PAGE_AGENTS]);
+    if (g_pages[PAGE_TIDY]) tidy_fill(g_pages[PAGE_TIDY]);
 }
 
 /* ---------------------------------------------------------------- the window ---------------------------------- */
@@ -1345,10 +1408,12 @@ static INT_PTR CALLBACK main_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         SendMessageW(h, WM_SETICON, ICON_SMALL, (LPARAM)LoadImageW(g_inst, MAKEINTRESOURCEW(IDI_APP), IMAGE_ICON,
                      GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), 0));
         g_tab = GetDlgItem(h, IDC_TABS);
-        static const wchar_t *names[PAGES] = { L"Mouse", L"Hot Corners", L"Downloads", L"Workspace", L"Tray Icons", L"Agents" };
+        static const wchar_t *names[PAGES] = { L"Mouse", L"Hot Corners", L"Downloads", L"Workspace", L"Tray Icons", L"Agents",
+                                               L"Desktop" };
         static const int ids[PAGES] = { IDD_PAGE_MOUSE, IDD_PAGE_CORNERS, IDD_PAGE_DOWNLOADS, IDD_PAGE_WORKSPACE, IDD_PAGE_TRAY,
-                                        IDD_PAGE_AGENTS };
-        static const DLGPROC procs[PAGES] = { mouse_proc, corners_proc, downloads_proc, workspace_proc, tray_proc, agents_proc };
+                                        IDD_PAGE_AGENTS, IDD_PAGE_TIDY };
+        static const DLGPROC procs[PAGES] = { mouse_proc, corners_proc, downloads_proc, workspace_proc, tray_proc, agents_proc,
+                                              tidy_proc };
         for (int k = 0; k < PAGES; k++) {
             TCITEMW ti = {0};
             ti.mask = TCIF_TEXT;
@@ -1456,7 +1521,8 @@ int settings_window_snapshots(HINSTANCE inst, const wchar_t *dir)
     for (int i = 0; i < 300 && g_searching; i++) pump(100);   /* up to 30 s for the mouse search */
     pump(300);
     static const wchar_t *names[PAGES] = { L"settings-mouse", L"settings-hot-corners", L"settings-downloads",
-                                           L"settings-workspace", L"settings-tray-icons", L"settings-agents" };
+                                           L"settings-workspace", L"settings-tray-icons", L"settings-agents",
+                                           L"settings-desktop" };
     for (int k = 0; k < PAGES; k++) {
         TabCtrl_SetCurSel(g_tab, k);
         show_page(k);

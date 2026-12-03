@@ -96,6 +96,8 @@ typedef struct {
     int layoutCount;
     Layout layouts[MAX_LAYOUTS];
     int agentsOn;               /* Agents: keep each LabWare image's windows on its agent terminal's desktop */
+    int tidyOn;                 /* Desktop: file loose desktop items into folders every tidyHours hours */
+    int tidyHours;
 } Settings;
 enum { DL_SORT_ADDED, DL_SORT_MODIFIED, DL_SORT_NAME, DL_SORT_KIND, DL_SORTS };
 #define WM_DL_COMMAND (WM_APP + 5)       /* "--downloads <command>" (from the jump list) -> running copy: wp = DL_CMD_* */
@@ -163,6 +165,7 @@ typedef struct {
 #define TIMER_WEEKDAY 4
 #define TIMER_AGENTS 5
 #define TIMER_AGENTS_SOON 6
+#define TIMER_TIDY 7
 void weekday_text(const SYSTEMTIME *t, wchar_t *out, int cch);   /* main.c: "WED", the user's short day name */
 
 /* ---------------------------------------------------------------- tray icons (trayicons.c) -------------------- */
@@ -311,6 +314,21 @@ BOOL agents_json_str(const char *json, const char *key, wchar_t *out, int cch);
 long agents_json_num(const char *json, const char *key, long dflt);
 void agents_use_registry(const wchar_t *dir);   /* tests */
 void agents_use_pairs_file(const wchar_t *path);
+
+/* ---------------------------------------------------------------- desktop tidy (tidy.c) ----------------------- */
+#define WM_TIDIED (WM_APP + 61)         /* tidy worker -> tray window: lp = TidyResult* (HeapAlloc'd) */
+enum { TIDY_AUTO, TIDY_NOW, TIDY_UNDO };
+typedef struct { int what, moved, failed, recent, kept; } TidyResult;
+BOOL tidy_destination(const wchar_t *name, BOOL dir, wchar_t *out, int cch);   /* "Builds\M0766"; FALSE: it stays */
+void tidy_run(const wchar_t *folder, BOOL dry, TidyResult *r);   /* folder NULL = the desktop */
+void tidy_undo(TidyResult *r);                       /* put back the last run */
+BOOL tidy_can_undo(wchar_t *run, int cch);           /* the last run's time, if there's one to undo */
+BOOL tidy_async(HWND notify, int what);              /* TIDY_*, on a worker thread; FALSE if one's running */
+void tidy_report(const TidyResult *r);               /* its notification */
+void tidy_apply(HWND owner, BOOL starting);          /* (re)schedule */
+void tidy_tick(HWND owner);                          /* TIMER_TIDY */
+void tidy_desktop_folder(wchar_t *out, int cch);
+void tidy_use_moves_file(const wchar_t *path);       /* tests */
 
 /* ---------------------------------------------------------------- off-screen rescue (rescue.c) --------------- */
 int  rescue_now(void);                               /* the tray command: move every off-screen window back */

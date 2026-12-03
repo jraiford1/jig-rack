@@ -77,4 +77,12 @@
 #define IDC_AG_REFRESH          1602
 #define IDC_AG_COPY             1603
 #define IDC_AG_NOTE             1604
+#define IDD_PAGE_TIDY           107
+#define IDC_TD_ON               1700
+#define IDC_TD_HOURS            1701
+#define IDC_TD_HOURSNOTE        1702
+#define IDC_TD_NOW              1703
+#define IDC_TD_UNDO             1704
+#define IDC_TD_LAST             1705
+#define IDC_TD_NOTE             1706
 #define IDC_VERSION             1001

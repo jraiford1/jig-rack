@@ -134,6 +134,20 @@ BEGIN
     PUSHBUTTON      "&Copy the hook settings", IDC_AG_COPY, 7, 135, 96, 14
 END
 
+IDD_PAGE_TIDY DIALOGEX 0, 0, 296, 208
+STYLE DS_SETFONT | DS_CONTROL | WS_CHILD
+EXSTYLE WS_EX_CONTROLPARENT
+FONT 9, "Segoe UI", 400, 0, 0x1
+BEGIN
+    AUTOCHECKBOX    "&Tidy the desktop every", IDC_TD_ON, 7, 9, 90, 10
+    EDITTEXT        IDC_TD_HOURS, 98, 7, 20, 12, ES_NUMBER
+    LTEXT           "hour(s), and 5 minutes after Jig Rack starts", IDC_TD_HOURSNOTE, 122, 9, 200, 8
+    LTEXT           "Loose items go into folders on the desktop: Builds (by module: M0766-..., P0697-..., T0085...), Installers, Documents, Presentations, Images && Video, Logs and Other. Shortcuts stay, and so does anything changed in the last 10 minutes.", IDC_TD_NOTE, 7, 28, 384, 26
+    PUSHBUTTON      "Tidy &now", IDC_TD_NOW, 7, 60, 60, 14
+    PUSHBUTTON      "&Undo last tidy", IDC_TD_UNDO, 71, 60, 64, 14
+    LTEXT           "", IDC_TD_LAST, 141, 63, 250, 8
+END
+
 IDD_PAGE_WORKSPACE DIALOGEX 0, 0, 400, 274
 STYLE DS_SETFONT | DS_CONTROL | WS_CHILD
 EXSTYLE WS_EX_CONTROLPARENT

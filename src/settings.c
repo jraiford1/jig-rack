@@ -73,7 +73,8 @@ void settings_defaults(Settings *s)
     s->dlAllMonitors = 1;
     s->dlCount = 20;
     s->nextAppId = 1;
-    s->ruleCount = 0;                       /* no hot corners until you add one */
+    s->tidyHours = 1;
+    s->ruleCount = 0;                      /* no hot corners until you add one */
 }
 
 static int find_key(const wchar_t *v, const wchar_t *const *keys, int n, int dflt)
@@ -128,6 +129,10 @@ void settings_load(Settings *s)
     s->trayShowNew = get_int(L"TrayIcons", L"ShowNew", get_int(L"TrayIcons", L"ShowAll", 0)) != 0;   /* 1.3.6 test builds: ShowAll */
     s->traySecurity = get_int(L"TrayIcons", L"SecurityAlert", 0) != 0;
     s->agentsOn = get_int(L"Agents", L"FollowTerminal", 0) != 0;
+    s->tidyOn = get_int(L"DesktopTidy", L"On", 0) != 0;
+    s->tidyHours = get_int(L"DesktopTidy", L"Hours", 1);
+    if (s->tidyHours < 1) s->tidyHours = 1;
+    if (s->tidyHours > 24) s->tidyHours = 24;
 
     s->appCount = get_int(L"Workspace", L"Count", 0);
     if (s->appCount < 0) s->appCount = 0;
@@ -264,6 +269,8 @@ BOOL settings_save(const Settings *s)
     WritePrivateProfileStringW(L"TrayIcons", L"Hide", NULL, g_file);
     ok &= put_int(L"TrayIcons", L"SecurityAlert", s->traySecurity);
     ok &= put_int(L"Agents", L"FollowTerminal", s->agentsOn);
+    ok &= put_int(L"DesktopTidy", L"On", s->tidyOn);
+    ok &= put_int(L"DesktopTidy", L"Hours", s->tidyHours);
     ok &= put_int(L"Workspace", L"Count", s->appCount);
     ok &= put_int(L"Workspace", L"NextId", s->nextAppId);
     for (int i = 0; i < MAX_APPS; i++) {
