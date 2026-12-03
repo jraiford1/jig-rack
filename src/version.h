@@ -5,8 +5,8 @@
  * Copyright (C) 2026 Jon Raiford. GPL-3.0-or-later; see LICENSE. */
 #pragma once
 #include "buildinfo.h"                  /* JR_BUILD, JR_BUILD_STR, JR_COMMIT: written by build.cmd */
-#define JR_RELEASE       "1.3.9"
-#define JR_RELEASE_NUM   1,3,9
+#define JR_RELEASE       "2.0.0"
+#define JR_RELEASE_NUM   2,0,0
 
 #define JR_VERSION_NUM   JR_RELEASE_NUM,JR_BUILD
 #define JR_VERSION_RC    JR_RELEASE "." JR_BUILD_STR
