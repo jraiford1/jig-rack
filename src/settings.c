@@ -20,14 +20,14 @@ static const wchar_t *WHERE_KEYS[] = { L"workspace", L"any", L"monitor" };
 static const wchar_t *ACTION_KEYS[ACTIONS] = { L"lock", L"sleep", L"screens-off", L"show-desktop", L"task-view", L"run" };
 static const wchar_t *ACTION_NAMES[ACTIONS] = { L"Lock the PC", L"Sleep", L"Turn off the screens", L"Show the desktop",
                                                  L"Task View", L"Run a command" };
-static const wchar_t *MOUSE_KEYS[MOUSE_TYPES] = { L"none", L"logitech" };
+static const wchar_t *MOUSE_KEYS[MOUSE_TYPES] = { L"none", L"logitech", L"bluetooth" };
 static const wchar_t *SORT_KEYS[DL_SORTS] = { L"added", L"modified", L"name", L"kind", L"size" };   /* added: date created */
 static const wchar_t *POS_KEYS[POSITIONS] = { L"maximized", L"left", L"right", L"top", L"bottom", L"left-third",
                                               L"middle-third", L"right-third", L"custom" };
 
 BOOL mouse_chosen(const Settings *s)
 {
-    return s->mouseType == MOUSE_LOGITECH && s->productId;
+    return (s->mouseType == MOUSE_LOGITECH && s->productId) || (s->mouseType == MOUSE_BLUETOOTH && s->deviceId[0]);
 }
 
 /* Worth a warning: a mouse is chosen, it isn't charging, and its last reading (even while it sleeps) is low. */
@@ -112,6 +112,7 @@ void settings_load(Settings *s)
     s->productId = (WORD)wcstoul(v, NULL, 16);
     s->deviceIndex = get_int(L"Mouse", L"Index", 1);
     get_str(L"Mouse", L"Name", s->deviceName, 64);
+    get_str(L"Mouse", L"Device", s->deviceId, 200);
     s->showMeter = get_int(L"Mouse", L"ShowMeter", 1) != 0;
     s->lowPercent = get_int(L"Mouse", L"Low", 20);
     if (s->lowPercent < 1) s->lowPercent = 1;
@@ -252,6 +253,7 @@ BOOL settings_save(const Settings *s)
     ok &= put(L"Mouse", L"Product", v);
     ok &= put_int(L"Mouse", L"Index", s->deviceIndex);
     ok &= put(L"Mouse", L"Name", s->deviceName);
+    ok &= put(L"Mouse", L"Device", s->deviceId);
     ok &= put_int(L"Mouse", L"ShowMeter", s->showMeter);
     ok &= put_int(L"Mouse", L"Low", s->lowPercent);
     ok &= put_int(L"Downloads", L"Button", s->dlButton);

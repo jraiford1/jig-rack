@@ -376,6 +376,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show_cmd)
         open_log(v);
         DeviceList l;
         trace("found %d Logitech mouse/mice", mouse_list_devices(&l));
+        trace("found %d Bluetooth device(s) reporting a battery level", bt_list_devices(&l));
         CloseHandle(g_log);
         return 0;
     }

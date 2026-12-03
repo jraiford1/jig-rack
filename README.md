@@ -13,12 +13,16 @@ background polling it doesn't need, no services, no drivers.
 
 ### Mouse battery
 
-Shows the battery level of a Logitech wireless mouse, without G HUB: one on a Logitech receiver (LIGHTSPEED,
-Unifying, Bolt) or plugged in by its cable.
+Shows the battery level of a wireless mouse in the tray:
 
-Choose it in **Settings → Mouse**: set **Mouse type** to Logitech and pick the mouse from the list of the ones
-found, with their battery level. A mouse that's asleep doesn't answer, so move it and click **Refresh** if it
-isn't listed. With **Show the mouse battery meter in place of the Jig Rack icon** ticked, the tray icon becomes a
+- **Logitech**, without G HUB: a mouse on a Logitech receiver (LIGHTSPEED, Unifying, Bolt) or plugged in by its
+  cable, read directly over HID++.
+- **Bluetooth**: any paired Bluetooth device that reports its battery to Windows (the level Settings → Bluetooth &
+  devices shows).
+
+Choose it in **Settings → Mouse**: set **Mouse type**, then pick the mouse from the list of the ones found, with
+their battery level. A Logitech mouse that's asleep doesn't answer, so move it and click **Refresh** if it isn't
+listed. With **Show the mouse battery meter in place of the Jig Rack icon** ticked, the tray icon becomes a
 small mouse above a horizontal battery with the percentage in it:
 
 | Colour | Meaning |
@@ -39,6 +43,10 @@ A monitor thread keeps the chosen mouse's receiver open, so the mouse's own batt
 backstop check (one 20-byte request and its reply) runs every 5 s. If the receiver is unplugged it retries every
 15 s. With no mouse chosen it does nothing at all. The mouse is remembered by its receiver (USB product ID) and its
 slot on it, so it's found again even while it's asleep.
+
+For a Bluetooth mouse, Windows does the reading: it keeps each paired device's battery level as a device property
+(`{104EA319-6EE2-4701-BD47-8DDBF425BBE5} 2`), which Jig Rack reads with the configuration manager once a minute
+(Windows sends no notice when it changes). There's no charging state, so the meter's colour follows the level only.
 
 ### Hot corners
 
@@ -264,7 +272,8 @@ builds again.
 | `src\main.c` | Start-up, the tray icon and menu, the log, the command-line diagnostics |
 | `src\settings.c` | Reading and writing `settings.ini` |
 | `src\settingswnd.c` | The Settings window |
-| `src\mouse.c` | The mouse battery jig (HID++) |
+| `src\mouse.c` | The mouse battery jig (HID++, and the monitor thread) |
+| `src\bluetooth.c` | Bluetooth battery levels from Windows |
 | `src\hotcorner.c` | The hot corner jig, its countdown and its self-test |
 | `src\media.c` | The eject media jig |
 | `src\downloads.c` | The Downloads jig: the taskbar buttons, the panel and the right-click menu |
@@ -296,7 +305,7 @@ ran) `HKCU\Software\JigRack`.
 | `JigRack.exe --preview <folder>` | Writes the tray icons and the countdown overlay (with and without the battery warning) as PNGs and exits. |
 | `JigRack.exe --demo-countdown` | Shows the countdown at the first rule's corner, without any action. |
 | `JigRack.exe --snap-settings <folder>` | Opens the Settings window off-screen and saves each tab as a PNG. |
-| `JigRack.exe --devices <log file>` | Lists the Logitech mice found (receiver, slot, name, type, battery) in the log. |
+| `JigRack.exe --devices <log file>` | Lists the Logitech mice (receiver, slot, name, type, battery) and the Bluetooth devices reporting a battery level, in the log. |
 | `JigRack.exe --media <log file>` | Lists the drives the tray menu would offer to eject, in the log. Never ejects. |
 | `JigRack.exe --tray <log file>` | Lists the tray icon records the Tray icons jig would change, in the log. Changes nothing. |
 | `JigRack.exe --desktops <log file>` | Lists the virtual desktops and the active window's desktop and all-desktops state, in the log. Moves nothing. |
