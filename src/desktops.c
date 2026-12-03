@@ -108,7 +108,7 @@ BOOL desktops_available(void)
     return m != NULL;
 }
 
-/* "&2  LT LL287CJ": the menu text for desktop n (from 1); "Desktop n" when it has no name. */
+/* "&2  Project Alpha": the menu text for desktop n (from 1); "Desktop n" when it has no name. */
 void desktops_menu_label(int n, const wchar_t *name, wchar_t *out, int cch)
 {
     wchar_t plain[80];

@@ -731,15 +731,15 @@ static void test_settings_file(void)
     wcscpy_s(a.apps[1].command, ARRAYSIZE(a.apps[1].command), L"C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe");
     wcscpy_s(a.apps[1].match, MAX_PATH, a.apps[1].command);
     wcscpy_s(a.apps[1].args, 256, L"--profile-directory=\"Profile 1\"");
-    wcscpy_s(a.apps[1].title, 64, L"LabWare 9");
+    wcscpy_s(a.apps[1].title, 64, L"Example Page");
     a.apps[1].id = 7;
     a.apps[1].allDesktops = TRUE;
     a.nextAppId = 8;
     a.layoutCount = 2;
     wcscpy_s(a.layouts[0].name, 64, L"2026-11-24-1");
     a.layouts[0].nmon = 2;
-    wcscpy_s(a.layouts[0].mons[0].path, 256, L"\\\\?\\DISPLAY#DELA1C4#5&1a2b3c&0&UID4357#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}");
-    wcscpy_s(a.layouts[0].mons[0].name, 64, L"DELL U3223QE");
+    wcscpy_s(a.layouts[0].mons[0].path, 256, L"\\\\?\\DISPLAY#ABC1234#5&1a2b3c&0&UID256#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}");
+    wcscpy_s(a.layouts[0].mons[0].name, 64, L"Example Monitor");
     SetRect(&a.layouts[0].mons[0].r, 0, -3240, 5760, 0);
     a.layouts[0].mons[0].work = a.layouts[0].mons[0].r;
     wcscpy_s(a.layouts[0].mons[1].name, 64, L"Built-in display");
@@ -760,8 +760,8 @@ static void test_settings_file(void)
     wcscpy_s(a.rules[1].command, 512, L"\"C:\\Program Files\\Notepad++\\notepad++.exe\" -n10 file.txt");
     a.rules[2].corner = CORNER_TL; a.rules[2].where = WHERE_MONITOR; a.rules[2].action = ACT_SCREENS_OFF;
     a.rules[2].delayMs = 2250; a.rules[2].countdown = 0;
-    wcscpy_s(a.rules[2].monitor, 256, L"\\\\?\\DISPLAY#GSM5BBF#5&2f1c2c1b&0&UID4352#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}");
-    wcscpy_s(a.rules[2].monitorName, 64, L"\x00c9cran LG");
+    wcscpy_s(a.rules[2].monitor, 256, L"\\\\?\\DISPLAY#XYZ5678#5&2f1c2c1b&0&UID512#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}");
+    wcscpy_s(a.rules[2].monitorName, 64, L"\x00c9cran externe");
     BOOL saved = settings_save(&a);
     settings_load(&b);
     BOOL same = saved && a.mouseType == b.mouseType && a.productId == b.productId && a.deviceIndex == b.deviceIndex &&
@@ -994,9 +994,9 @@ static void test_downloads(void)
 
     wchar_t l1[120], l2[120], l3[120];
     desktops_menu_label(1, L"", l1, 120);
-    desktops_menu_label(2, L"LT LL287CJ", l2, 120);
+    desktops_menu_label(2, L"Project Alpha", l2, 120);
     desktops_menu_label(12, L"R&D", l3, 120);
-    EXPECT(!wcscmp(l1, L"&1  Desktop 1") && !wcscmp(l2, L"&2  LT LL287CJ") && !wcscmp(l3, L"R&&D"),
+    EXPECT(!wcscmp(l1, L"&1  Desktop 1") && !wcscmp(l2, L"&2  Project Alpha") && !wcscmp(l3, L"R&&D"),
            "desktops: menu names (unnamed is \"Desktop n\"; 1-9 get a key; & shown as &)");
 
     SYSTEMTIME wed = { 2026, 12, 3, 2, 9, 0, 0, 0 }, sun = { 2026, 11, 0, 29, 9, 0, 0, 0 };
