@@ -41,7 +41,7 @@ moving a window that Workspace placed doesn't change the Workspace layout.
 
 - One feature per pull request, branched from the current `main`. If `main` moves on, rebase before asking for a
   review.
-- Bump the version to the next one after `main`'s, in `src\version.h` and `src\jigrack.manifest` together. If another
-  pull request takes that number first, renumber when you rebase.
+- Don't change the version. The build number comes from git when `build.cmd` runs, and only a release changes
+  `src\version.h` (see *Versions* in the README).
 - Say what it does, how, and how you tested it: what you tried on a real PC, and what you couldn't test.
 - Jon tries each pull request on his own PC before it's merged.
