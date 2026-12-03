@@ -352,6 +352,11 @@ The battery jig talks to the receiver directly, read-only, with Logitech's HID++
 - The mouse also sends battery events on its own (function 0 of the battery feature), and the receiver sends a
   connection notification (`10 <device> 41 …`) when the mouse connects or drops; both are handled as they arrive.
 
+## Contributing
+
+Pull requests are welcome; [CONTRIBUTING.md](CONTRIBUTING.md) says what they're reviewed against. In short: every
+feature has a switch and starts off.
+
 ## Licence
 
 Copyright (C) 2026 Jon Raiford.
