@@ -479,7 +479,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show_cmd)
     logpath[len] = 0;
     wcscat_s(logpath, MAX_PATH, L"jigrack.log");
     open_log(logpath);
-    trace("Jig Rack " JR_VERSION_STR " started");
+    trace("Jig Rack " JR_VERSION_STR "%s%s%s started", JR_COMMIT[0] ? " (" : "", JR_COMMIT, JR_COMMIT[0] ? ")" : "");
     OleInitialize(NULL);                                    /* the Downloads panel: drag and drop, shell items */
     settings_load(&g_set);
     g_taskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");
