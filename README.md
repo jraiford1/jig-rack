@@ -196,7 +196,9 @@ Right-click the tray icon and choose **Move window to desktop**. The cursor beco
 it is outlined in blue; click the one to move (Esc or a right-click cancels). A menu then lists every virtual desktop
 by name, as Task View does (an unnamed one is "Desktop 1" and so on; the window's own desktop is checked), and
 **Show on all desktops**, ticked when the window is on all of them: choose it to switch that on or off. Choose a
-desktop and the window goes there (off all desktops, if it was on them); you stay where you are.
+desktop and the window goes there (off all desktops, if it was on them); you stay where you are. Hold **Shift** as
+you choose the desktop to go there with it: Windows switches to that desktop and the window is in front. (Shift
+does nothing on **Show on all desktops**.)
 
 It changes only the window you picked, and never your settings. To put every window of an app on all desktops,
 use the app's box on the Workspace tab. If the picked window's app is on all desktops as a whole (that box, or Task

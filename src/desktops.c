@@ -226,6 +226,29 @@ static BOOL current_desktop(GUID *out)
     return SUCCEEDED(hr) && d;
 }
 
+/* Show another desktop, as Ctrl+Win+arrow does (IVirtualDesktopManagerInternal 9, SwitchDesktop). */
+static BOOL switch_desktop(const GUID *to)
+{
+    void *m = shell_service(&SID_DesktopManager, &IID_DesktopManager);
+    HRESULT hr = E_FAIL;
+    IObjectArray *arr = NULL;
+    if (m && SUCCEEDED(((ObjFn)SLOT(m, 7))(m, (void **)&arr)) && arr) {
+        UINT n = 0;
+        IObjectArray_GetCount(arr, &n);
+        for (UINT i = 0; i < n; i++) {
+            void *d = NULL;
+            GUID id;
+            if (FAILED(IObjectArray_GetAt(arr, i, &IID_Desktop, &d)) || !d) continue;
+            if (SUCCEEDED(((GetIdFn)SLOT(d, 4))(d, &id)) && IsEqualGUID(&id, to)) hr = ((ViewFn)SLOT(m, 9))(m, d);
+            RELEASE(d);
+        }
+        IObjectArray_Release(arr);
+    }
+    if (m) RELEASE(m);
+    trace("desktops: switched to another desktop: 0x%08lx", hr);
+    return SUCCEEDED(hr);
+}
+
 /* Taking one window of an app that's on all desktops as a whole out of that: Windows can't exempt one window, so the
    app's setting is ended and each of its other open windows is put on all desktops by itself, leaving them as they
    were. (A Workspace launch sets the whole app again.) */
@@ -361,6 +384,7 @@ static void desktop_menu(HWND w, POINT pt)
     AppendMenuW(m, MF_STRING | (pinned ? MF_CHECKED : 0), ALL, L"Show on &all desktops");
     SetForegroundWindow(g_owner);
     int cmd = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, g_owner, NULL);
+    BOOL follow = GetKeyState(VK_SHIFT) < 0;                          /* Shift held as the desktop was chosen */
     DestroyMenu(m);
     PostMessageW(g_owner, WM_NULL, 0, 0);
     wchar_t why[160] = L"";
@@ -379,6 +403,10 @@ static void desktop_menu(HWND w, POINT pt)
         if (s.appPinned) leave_app_setting(w, s.appId);
         if (pinned) desktops_pin_window(w, FALSE);
         if (!desktops_move_window(w, &to)) wcscpy_s(why, ARRAYSIZE(why), L"Windows didn't move it.");
+        else if (follow && cmd >= DESK) {                             /* Shift+click: go with it (not for all desktops) */
+            if (switch_desktop(&to)) SetForegroundWindow(w);
+            else wcscpy_s(why, ARRAYSIZE(why), L"Moved it, but Windows didn't switch to that desktop.");
+        }
     }
     if (why[0]) tray_notify(FALSE, L"Move window to desktop", why);
 }
