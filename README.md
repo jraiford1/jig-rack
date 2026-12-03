@@ -245,8 +245,8 @@ The tray icon is the Jig Rack icon (a workshop pegboard with a wrench and a scre
 meter if you've chosen to show it. Right-click it for **Launch workspace** (once there are apps on the Workspace tab), **Rescue off-screen windows**, **Move window to desktop**,
 **Eject** (one item per removable drive), **Settings…** and **Exit** (double-clicking the icon opens Settings too).
 
-**Settings** opens a window with a tab for each jig; its bottom-left corner shows the version (for example
-"Jig Rack 1.2.0"). Every change is saved and takes effect at once; there's
+**Settings** opens a window with a tab for each jig; its bottom-left corner shows the version and the commit it
+was built from (for example "Jig Rack 1.3.9.55 (63455d0)"; see *Versions* below). Every change is saved and takes effect at once; there's
 nothing to apply and no restart. The settings live in `%APPDATA%\Jig Rack\settings.ini` (UTF-16, written by the
 window). With no settings file nothing is set up: no mouse is chosen, there are no hot corners, no Downloads button
 and no workspace apps.
@@ -267,6 +267,16 @@ linked through `#pragma comment(lib, ...)` in the source, so there's no project 
 if `src\jigrack.ico` is missing, `build.cmd` builds once without it, has the exe write it (`--write-ico`), and
 builds again.
 
+### Versions
+
+A version is the release, then the build number: **1.3.9.55** is a build of release 1.3.9, from the 55th commit on
+its branch. `build.cmd` counts the commits with git, and the Settings window and the log also show the commit's ID,
+with "with changes" when the build includes edits that aren't committed. A build made outside a git checkout is
+numbered 0 and shows no ID.
+
+The release (`1.3.9`) is in `src\version.h` and `src\jigrack.manifest`, and changes only when a release is made:
+one commit raises it, and that commit is tagged `v<release>`. Pull requests leave it alone.
+
 | Source | What's in it |
 |---|---|
 | `src\main.c` | Start-up, the tray icon and menu, the log, the command-line diagnostics |
@@ -281,7 +291,7 @@ builds again.
 | `src\desktops.c` | Virtual desktops: an app on all of them, and Move window to desktop (Explorer's own, undocumented interfaces) |
 | `src\trayicons.c` | The Tray icons jig: Windows' show/hide record for each tray icon, and Windows Security's status |
 | `src\rescue.c` | The off-screen rescue |
-| `src\version.h` | The version (also in `src\jigrack.manifest`); a release zip is named `JigRack-<version>.zip` |
+| `src\version.h` | The release number (also in `src\jigrack.manifest`); the build number comes from `build.cmd` |
 | `src\icons.c` | The tray icons (GDI+), previews and the `.ico` |
 
 ## Install

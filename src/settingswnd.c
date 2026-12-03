@@ -1317,7 +1317,11 @@ static INT_PTR CALLBACK main_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     switch (msg) {
     case WM_INITDIALOG: {
         g_dlg = h;
-        SetDlgItemTextW(h, IDC_VERSION, APP_NAME L" " JR_VERSION_WSTR);
+        {                                                   /* "Jig Rack 1.3.9.142 (a1b2c3d)" */
+            wchar_t v[96];
+            swprintf_s(v, ARRAYSIZE(v), JR_COMMIT_WSTR[0] ? L"%s %s (%s)" : L"%s %s", APP_NAME, JR_VERSION_WSTR, JR_COMMIT_WSTR);
+            SetDlgItemTextW(h, IDC_VERSION, v);
+        }
         SendMessageW(h, WM_SETICON, ICON_BIG, (LPARAM)LoadImageW(g_inst, MAKEINTRESOURCEW(IDI_APP), IMAGE_ICON,
                      GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON), 0));
         SendMessageW(h, WM_SETICON, ICON_SMALL, (LPARAM)LoadImageW(g_inst, MAKEINTRESOURCEW(IDI_APP), IMAGE_ICON,
