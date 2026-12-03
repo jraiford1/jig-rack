@@ -305,7 +305,9 @@ void agents_scan(void)
 
     wchar_t names[4096];
     DWORD len = GetPrivateProfileSectionNamesW(names, ARRAYSIZE(names), pairs_file());
-    for (int i = 0; i < g_nimg; i++) g_imgs[i].term = NULL;
+    HWND before[MAX_AGENT_IMAGES];
+    for (int i = 0; i < g_nimg; i++) { before[i] = g_imgs[i].term; g_imgs[i].term = NULL; }
+    for (int i = g_nimg; i < MAX_AGENT_IMAGES; i++) before[i] = NULL;
     for (const wchar_t *s = names; len && *s; s += wcslen(s) + 1) {
         wchar_t v[32];
         GetPrivateProfileStringW(s, L"Terminal", L"", v, 32, pairs_file());
@@ -316,7 +318,7 @@ void agents_scan(void)
         if (term && IsWindow(term)) {
             wchar_t title[80];
             GetWindowTextW(term, title, ARRAYSIZE(title));
-            if (a->term != term) trace("agents: %ls follows terminal %p \"%ls\"", s, (void *)term, title);
+            if (before[a - g_imgs] != term) trace("agents: %ls follows terminal %p \"%ls\"", s, (void *)term, title);
             a->term = term;
             a->claude = GetPrivateProfileIntW(s, L"Claude", 0, pairs_file());
         }
