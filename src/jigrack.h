@@ -95,6 +95,7 @@ typedef struct {
     int nextAppId;
     int layoutCount;
     Layout layouts[MAX_LAYOUTS];
+    int agentsOn;               /* Agents: keep each LabWare image's windows on its agent terminal's desktop */
 } Settings;
 enum { DL_SORT_ADDED, DL_SORT_MODIFIED, DL_SORT_NAME, DL_SORT_KIND, DL_SORTS };
 #define WM_DL_COMMAND (WM_APP + 5)       /* "--downloads <command>" (from the jump list) -> running copy: wp = DL_CMD_* */
@@ -160,6 +161,8 @@ typedef struct {
 #define TIMER_CORNER 2
 #define TIMER_WORKSPACE 3
 #define TIMER_WEEKDAY 4
+#define TIMER_AGENTS 5
+#define TIMER_AGENTS_SOON 6
 void weekday_text(const SYSTEMTIME *t, wchar_t *out, int cch);   /* main.c: "WED", the user's short day name */
 
 /* ---------------------------------------------------------------- tray icons (trayicons.c) -------------------- */
@@ -280,6 +283,34 @@ void desktops_window_state(HWND w, DesktopState *s);
 BOOL desktops_pin_window(HWND w, BOOL on);           /* this window only, on all desktops or not */
 BOOL desktops_move_window(HWND w, const GUID *to);
 void desktops_pick(HINSTANCE inst, HWND owner);      /* the tray's "Move window to desktop": click one, choose */
+
+/* ---------------------------------------------------------------- agent desktops (agents.c) ------------------ */
+#define WM_AGENTS (WM_APP + 60)         /* "--pair" -> running copy: a pairing changed */
+#define MAX_AGENT_IMAGES 16
+typedef struct {                        /* a LabWare image, and the agent terminal driving it */
+    wchar_t client[64];                 /* its GEM client name ("BaseLabWare8") */
+    DWORD pid;
+    FILETIME started;                   /* the process's start, so a reused pid isn't mistaken for it */
+    int port;
+    HWND term;                          /* the terminal window; NULL until an agent has used the image */
+    DWORD claude;                       /* the claude process in it */
+} AgentImage;
+int  agents_pair_main(void);            /* "--pair": the Claude Code hook; always 0 */
+void agents_init(HWND owner);
+void agents_apply(void);                /* g_set.agentsOn changed, or a pairing did */
+void agents_tick(void);                 /* TIMER_AGENTS */
+void agents_soon(void);                 /* TIMER_AGENTS_SOON */
+void agents_scan(void);
+void agents_stop(void);
+int  agents_list(AgentImage *out, int max);
+void agents_describe(const AgentImage *a, wchar_t *out, int cch);
+void agents_hook_json(wchar_t *out, int cch);   /* the hook entry for Claude Code's settings.json */
+int  agents_registry(AgentImage *out, int max); /* the images AIApi lists */
+void agents_resolve(const char *hookJson, const AgentImage *imgs, int n, wchar_t *client, int cch, DWORD *pid);
+BOOL agents_json_str(const char *json, const char *key, wchar_t *out, int cch);
+long agents_json_num(const char *json, const char *key, long dflt);
+void agents_use_registry(const wchar_t *dir);   /* tests */
+void agents_use_pairs_file(const wchar_t *path);
 
 /* ---------------------------------------------------------------- off-screen rescue (rescue.c) --------------- */
 int  rescue_now(void);                               /* the tray command: move every off-screen window back */

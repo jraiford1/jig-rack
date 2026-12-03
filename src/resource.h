@@ -71,4 +71,10 @@
 #define IDC_WS_CANVAS           1444
 #define IDC_TI_SHOWNEW          1500
 #define IDC_TI_SECURITY         1505
+#define IDD_PAGE_AGENTS         106
+#define IDC_AG_ON               1600
+#define IDC_AG_LIST             1601
+#define IDC_AG_REFRESH          1602
+#define IDC_AG_COPY             1603
+#define IDC_AG_NOTE             1604
 #define IDC_VERSION             1001

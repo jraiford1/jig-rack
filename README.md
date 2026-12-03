@@ -225,6 +225,45 @@ is changed. Windows puts a new tray icon in the hidden overflow at first: to kee
 under Settings → Personalization → Taskbar → Other system tray icons (it's listed as Jig Rack), then drag it next to
 the clock if you like. It shows on the main taskbar only, as all tray icons do. Its right-click menu is Jig Rack's.
 
+### Agent desktops
+
+For running Claude Code agents against LabWare development images, each on its own virtual desktop. Windows opens a
+new window on the desktop you're looking at, so when an agent opens a browser or debugger in its image, the window
+turns up on your desktop instead of the agent's. With this jig on, every window of an image stays on the desktop of the
+terminal whose agent is using it: a new one is moved there as it opens, and they all follow when you move the
+terminal to another desktop.
+
+Turn it on in **Settings → Agents**. The list shows the running images and, for each, the terminal it's with and
+that terminal's desktop.
+
+- **Pairing.** A terminal and an image are paired when the Claude Code session in that terminal uses the aiapi
+  tools: a `PreToolUse` hook runs `JigRack.exe --pair` before each aiapi call. **Copy the hook settings** puts the
+  entry for `%USERPROFILE%\.claude\settings.json` on the clipboard, pointing at this exe:
+
+  ```json
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "mcp__.*aiapi.*",
+        "hooks": [ { "type": "command", "command": "\"C:/Users/you/AppData/Local/Programs/Jig Rack/JigRack.exe\" --pair", "timeout": 5 } ]
+      }
+    ]
+  }
+  ```
+
+  The hook works out which image the call is for: the tool's `client` or `port` argument, else `AIAPI_CLIENT` or
+  `AIAPI_PORT`, else the only running image. It also works out which terminal window the session runs in: Windows
+  Terminal owns the pseudo-console window of the `claude` process, and a classic console window is the terminal
+  itself. It records both in `%LOCALAPPDATA%\Jig Rack\agents.ini` and tells the running copy. The most recent session
+  to use an image gets its windows. A session with no terminal (the Claude desktop app) is ignored. The hook prints
+  nothing, always exits 0 and takes about 0.3 s, so it never holds up or fails the tool call.
+- **Images** come from AIApi's registry (`%LOCALAPPDATA%\LabWare\AIApi\<pid>.json`). One is remembered for as long as
+  its process lives, even while AIApi drops the entry (its listener is down during an image save, say). A restarted
+  image (new process, same client name) keeps its terminal.
+- **Moving** uses the same Explorer interfaces as Move window to desktop. A WinEvent hook catches a new image window
+  as it's shown. A timer catches a terminal moved to another desktop; it runs every 0.5 s, and only while a paired
+  terminal is open. A window Explorer won't move is logged once and left alone.
+
 ## Tray menu and settings
 
 The tray icon is the Jig Rack icon (a workshop pegboard with a wrench and a screwdriver), or the mouse battery
@@ -266,6 +305,7 @@ builds again.
 | `src\desktops.c` | Virtual desktops: an app on all of them, and Move window to desktop (Explorer's own, undocumented interfaces) |
 | `src\trayicons.c` | The Tray icons jig: Windows' show/hide record for each tray icon, and Windows Security's status |
 | `src\rescue.c` | The off-screen rescue |
+| `src\agents.c` | The Agent desktops jig: the `--pair` hook, the image list and moving their windows |
 | `src\version.h` | The version (also in `src\jigrack.manifest`); a release zip is named `JigRack-<version>.zip` |
 | `src\icons.c` | The tray icons (GDI+), previews and the `.ico` |
 
@@ -286,7 +326,7 @@ ran) `HKCU\Software\JigRack`.
 
 | Command | What it does |
 |---|---|
-| `JigRack.exe --selftest <log file>` | Runs the hot corner rules on scripted cursor timelines against your real monitor layout, a settings-file round trip, the eject menu's text, the Downloads panel's choice and order of items (in a scratch folder) and where each Workspace position puts a window, where a drop snaps and which saved monitor setup matches, when a title bar is out of reach and where a lost window goes, and writes the results to the log. Never acts. Expect `0 failure(s)`. |
+| `JigRack.exe --selftest <log file>` | Runs the hot corner rules on scripted cursor timelines against your real monitor layout, a settings-file round trip, the eject menu's text, the Downloads panel's choice and order of items (in a scratch folder) and where each Workspace position puts a window, where a drop snaps and which saved monitor setup matches, when a title bar is out of reach and where a lost window goes, how the Agents hook reads its input and picks an image (with a scratch AIApi registry), and writes the results to the log. Never acts. Expect `0 failure(s)`. |
 | `JigRack.exe --preview <folder>` | Writes the tray icons and the countdown overlay (with and without the battery warning) as PNGs and exits. |
 | `JigRack.exe --demo-countdown` | Shows the countdown at the first rule's corner, without any action. |
 | `JigRack.exe --snap-settings <folder>` | Opens the Settings window off-screen and saves each tab as a PNG. |
@@ -295,6 +335,8 @@ ran) `HKCU\Software\JigRack`.
 | `JigRack.exe --tray <log file>` | Lists the tray icon records the Tray icons jig would change, in the log. Changes nothing. |
 | `JigRack.exe --desktops <log file>` | Lists the virtual desktops and the active window's desktop and all-desktops state, in the log. Moves nothing. |
 | `JigRack.exe --downloads <command>` | What the Downloads button's right-click menu runs: `sort-name`, `sort-kind`, `sort-added`, `sort-modified`, `open` or `settings`, passed to the running copy. |
+| `JigRack.exe --agents <log file>` | Lists the LabWare images, the terminal each is paired with and that terminal's desktop, in the log. Moves nothing. |
+| `JigRack.exe --pair` | The Claude Code hook (see Agent desktops): reads the hook's JSON on stdin and records which terminal is using which image. |
 | `JigRack.exe --offscreen <log file>` | Lists the windows the rescue would move, and where to, in the log. Moves nothing. |
 | `JigRack.exe --exit` | Closes the running copy cleanly. |
 | `JigRack.exe --write-ico <file>` | Writes the Jig Rack icon as a multi-size `.ico`. |

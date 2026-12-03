@@ -6,6 +6,7 @@
  *   - Downloads jig (downloads.c): a Downloads button on each monitor's taskbar with the newest downloads.
  *   - Workspace jig (workspace.c): one click starts the standard apps and puts their windows in place.
  *   - Off-screen rescue (rescue.c): a tray command moves windows whose title bar is out of reach back onto a monitor.
+ *   - Agent desktops (agents.c): a LabWare image's windows stay on the desktop of the agent terminal driving it.
  * Right-click the tray icon for Settings (settingswnd.c), saved in %APPDATA%\Jig Rack\settings.ini (settings.c).
  *
  * Copyright (C) 2026 Jon Raiford
@@ -18,6 +19,7 @@
 #include "jigrack.h"
 #include "resource.h"
 #include "version.h"
+#include <locale.h>
 #pragma comment(lib, "user32.lib")
 #pragma comment(lib, "gdi32.lib")
 #pragma comment(lib, "shell32.lib")
@@ -256,8 +258,14 @@ static LRESULT CALLBACK wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         trayicons_sweep(TRUE);
         trayicons_start(hwnd);
         security_refresh(hwnd, FALSE);
+        agents_init(hwnd);
+        agents_apply();
         return 0;
-    case WM_TRAYICONS:                                      /* a record changed: a new app's icon, say */
+    case WM_AGENTS:                                         /* "--pair": an agent terminal took an image */
+        agents_apply();
+        if (settings_window()) settings_window_refresh();
+        return 0;
+    case WM_TRAYICONS:                                     /* a record changed: a new app's icon, say */
         trayicons_sweep(TRUE);
         return 0;
     case WM_SECURITY:
@@ -294,6 +302,8 @@ static LRESULT CALLBACK wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         if (wp == TIMER_CORNER) hotcorner_tick();
         else if (wp == TIMER_WORKSPACE) workspace_tick();
         else if (wp == TIMER_WEEKDAY) weekday_refresh(hwnd);
+        else if (wp == TIMER_AGENTS) agents_tick();
+        else if (wp == TIMER_AGENTS_SOON) agents_soon();
         return 0;
     case WM_TIMECHANGE:                                     /* the clock or the time zone changed */
         weekday_refresh(hwnd);
@@ -318,6 +328,7 @@ static LRESULT CALLBACK wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         Shell_NotifyIconW(NIM_DELETE, &g_day);
         if (g_alertShown) Shell_NotifyIconW(NIM_DELETE, &g_alert);
         trayicons_stop();
+        agents_stop();
         KillTimer(hwnd, TIMER_WEEKDAY);
         if (g_icon) DestroyIcon(g_icon);
         if (g_dayIcon) DestroyIcon(g_dayIcon);
@@ -345,6 +356,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show_cmd)
 {
     (void)prev; (void)cmd; (void)show_cmd;
     g_inst = inst;
+    setlocale(LC_CTYPE, ".UTF8");       /* the log's %ls: any character (a window title's emoji), not just the code page's */
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);   /* real sizes, not scaled */
     INITCOMMONCONTROLSEX icc = { sizeof icc, ICC_TAB_CLASSES | ICC_STANDARD_CLASSES };
     InitCommonControlsEx(&icc);
@@ -352,6 +364,10 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show_cmd)
     LPWSTR *argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     const wchar_t *v;
     if (argv && (v = arg_after(argc, argv, L"--settings")) != NULL) settings_use_file(v);
+    if (argv && has_arg(argc, argv, L"--pair")) {          /* the Claude Code hook: quick, silent, never fails */
+        CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
+        return agents_pair_main();
+    }
 
     /* Diagnostics: each runs alongside the tray app and exits. */
     if (argv && (v = arg_after(argc, argv, L"--selftest")) != NULL) {
@@ -403,6 +419,20 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show_cmd)
         StringFromGUID2(&s.desktop, g, 40);
         trace("active window %p: desktop %ls, can move %d, window on all %d, app on all %d (%ls)", (void *)w, g, s.canMove,
               s.windowPinned, s.appPinned, s.appId);
+        CloseHandle(g_log);
+        return 0;
+    }
+    if (argv && (v = arg_after(argc, argv, L"--agents")) != NULL) {   /* the images and their terminals; moves nothing */
+        open_log(v);
+        CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
+        AgentImage a[MAX_AGENT_IMAGES];
+        int n = agents_list(a, MAX_AGENT_IMAGES);
+        trace("%d LabWare image(s)", n);
+        for (int i = 0; i < n; i++) {
+            wchar_t d[300];
+            agents_describe(&a[i], d, ARRAYSIZE(d));
+            trace("  %ls", d);
+        }
         CloseHandle(g_log);
         return 0;
     }

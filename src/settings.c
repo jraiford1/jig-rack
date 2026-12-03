@@ -127,6 +127,7 @@ void settings_load(Settings *s)
     s->dlSort = find_key(v, SORT_KEYS, DL_SORTS, DL_SORT_ADDED);
     s->trayShowNew = get_int(L"TrayIcons", L"ShowNew", get_int(L"TrayIcons", L"ShowAll", 0)) != 0;   /* 1.3.6 test builds: ShowAll */
     s->traySecurity = get_int(L"TrayIcons", L"SecurityAlert", 0) != 0;
+    s->agentsOn = get_int(L"Agents", L"FollowTerminal", 0) != 0;
 
     s->appCount = get_int(L"Workspace", L"Count", 0);
     if (s->appCount < 0) s->appCount = 0;
@@ -262,6 +263,7 @@ BOOL settings_save(const Settings *s)
     WritePrivateProfileStringW(L"TrayIcons", L"HideOn", NULL, g_file);   /* 1.3.6's Always hide, now removed */
     WritePrivateProfileStringW(L"TrayIcons", L"Hide", NULL, g_file);
     ok &= put_int(L"TrayIcons", L"SecurityAlert", s->traySecurity);
+    ok &= put_int(L"Agents", L"FollowTerminal", s->agentsOn);
     ok &= put_int(L"Workspace", L"Count", s->appCount);
     ok &= put_int(L"Workspace", L"NextId", s->nextAppId);
     for (int i = 0; i < MAX_APPS; i++) {

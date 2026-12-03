@@ -760,6 +760,7 @@ static void test_settings_file(void)
     a.rules[2].delayMs = 2250; a.rules[2].countdown = 0;
     wcscpy_s(a.rules[2].monitor, 256, L"\\\\?\\DISPLAY#GSM5BBF#5&2f1c2c1b&0&UID4352#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}");
     wcscpy_s(a.rules[2].monitorName, 64, L"\x00c9cran LG");
+    a.agentsOn = 1;
     BOOL saved = settings_save(&a);
     settings_load(&b);
     BOOL same = saved && a.mouseType == b.mouseType && a.productId == b.productId && a.deviceIndex == b.deviceIndex &&
@@ -769,7 +770,7 @@ static void test_settings_file(void)
                 a.dlSort == b.dlSort && a.appCount == b.appCount &&
                 memcmp(a.apps, b.apps, a.appCount * sizeof(App)) == 0 && a.nextAppId == b.nextAppId &&
                 a.layoutCount == b.layoutCount && memcmp(a.layouts, b.layouts, a.layoutCount * sizeof(Layout)) == 0 &&
-                memcmp(a.rules, b.rules, sizeof a.rules) == 0;
+                memcmp(a.rules, b.rules, sizeof a.rules) == 0 && a.agentsOn == b.agentsOn;
     EXPECT(same, "settings file: saved and read back the same (3 rules, non-ASCII names)");
     a.ruleCount = 1;
     settings_save(&a);
@@ -778,8 +779,9 @@ static void test_settings_file(void)
     DeleteFileW(tmp);
     settings_load(&b);
     EXPECT(b.mouseType == MOUSE_NONE && b.ruleCount == 0 && b.lowPercent == 20 && b.appCount == 0 && b.layoutCount == 0 &&
-           !b.dlButton && b.dlAllMonitors && b.dlCount == 20 && b.dlSort == DL_SORT_ADDED && !b.dlIcon[0] && !b.dlFolder[0],
-           "no settings file: the defaults (nothing set up: no hot corners, no Downloads button, no apps)");
+           !b.dlButton && b.dlAllMonitors && b.dlCount == 20 && b.dlSort == DL_SORT_ADDED && !b.dlIcon[0] && !b.dlFolder[0] &&
+           !b.agentsOn,
+           "no settings file: the defaults (nothing set up: no hot corners, no Downloads button, no apps, no agents)");
     settings_use_file(old);
 }
 
@@ -1090,6 +1092,74 @@ static void test_rescue(void)
            "rescue: wider than the monitor: cut to its width, at its top");
 }
 
+/* Agent desktops: reading the hook's JSON and AIApi's registry, and choosing the image a tool call is for. */
+static void test_agents(void)
+{
+    const char *hook = "{\"session_id\":\"x\",\"cwd\":\"C:\\\\a \\\"client\\\": b\",\"tool_name\":\"mcp__plugin_aiapi_aiapi__status\","
+                       "\"tool_input\":{ \"client\" : \"BaseLabWare8\", \"port\": 1236 }}";
+    wchar_t s[64];
+    EXPECT(agents_json_str(hook, "client", s, 64) && !wcscmp(s, L"BaseLabWare8"),
+           "agents: a key inside a string value is skipped; the real one is read");
+    EXPECT(agents_json_num(hook, "port", 0) == 1236 && agents_json_num(hook, "nope", -1) == -1, "agents: numbers, and a missing key");
+    EXPECT(agents_json_num("{\"port\":\"1235\"}", "port", 0) == 1235, "agents: a number given as a string");
+
+    AgentImage imgs[2];
+    ZeroMemory(imgs, sizeof imgs);
+    wcscpy_s(imgs[0].client, 64, L"BaseLabWare8"); imgs[0].pid = 100; imgs[0].port = 1236;
+    wcscpy_s(imgs[1].client, 64, L"LW9Dev");        imgs[1].pid = 200; imgs[1].port = 1235;
+    wchar_t c[64];
+    DWORD pid;
+    wchar_t envC[64] = L"", envP[16] = L"";
+    BOOL hadC = GetEnvironmentVariableW(L"AIAPI_CLIENT", envC, 64) > 0, hadP = GetEnvironmentVariableW(L"AIAPI_PORT", envP, 16) > 0;
+    SetEnvironmentVariableW(L"AIAPI_CLIENT", NULL);
+    SetEnvironmentVariableW(L"AIAPI_PORT", NULL);
+    agents_resolve("{\"tool_input\":{\"client\":\"lw9dev\"}}", imgs, 2, c, 64, &pid);
+    EXPECT(!_wcsicmp(c, L"LW9Dev") && pid == 200, "agents: the tool's client argument (any case)");
+    agents_resolve("{\"tool_input\":{\"port\":1236}}", imgs, 2, c, 64, &pid);
+    EXPECT(!wcscmp(c, L"BaseLabWare8") && pid == 100, "agents: the tool's port argument");
+    agents_resolve("{\"tool_input\":{}}", imgs, 2, c, 64, &pid);
+    EXPECT(!c[0], "agents: two images and nothing to say which: no pairing");
+    agents_resolve("{\"tool_input\":{}}", imgs, 1, c, 64, &pid);
+    EXPECT(!wcscmp(c, L"BaseLabWare8") && pid == 100, "agents: the only running image");
+    SetEnvironmentVariableW(L"AIAPI_PORT", L"1235");
+    agents_resolve("{\"tool_input\":{}}", imgs, 2, c, 64, &pid);
+    EXPECT(!wcscmp(c, L"LW9Dev") && pid == 200, "agents: AIAPI_PORT");
+    SetEnvironmentVariableW(L"AIAPI_CLIENT", L"BaseLabWare8");
+    agents_resolve("{\"tool_input\":{}}", imgs, 2, c, 64, &pid);
+    EXPECT(!wcscmp(c, L"BaseLabWare8") && pid == 100, "agents: AIAPI_CLIENT before AIAPI_PORT");
+    agents_resolve(NULL, imgs, 2, c, 64, &pid);
+    EXPECT(!wcscmp(c, L"BaseLabWare8"), "agents: no hook input at all");
+    SetEnvironmentVariableW(L"AIAPI_CLIENT", hadC ? envC : NULL);
+    SetEnvironmentVariableW(L"AIAPI_PORT", hadP ? envP : NULL);
+
+    /* A scratch registry: this process as a running image, and one whose process is gone. */
+    wchar_t dir[MAX_PATH], f[MAX_PATH];
+    GetTempPathW(MAX_PATH, dir);
+    wcscat_s(dir, MAX_PATH, L"jigrack-selftest-aiapi");
+    CreateDirectoryW(dir, NULL);
+    char body[200];
+    DWORD w;
+    swprintf_s(f, MAX_PATH, L"%s\\%lu.json", dir, GetCurrentProcessId());
+    HANDLE h = CreateFileW(f, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
+    sprintf_s(body, sizeof body, "{\"pid\":%lu,\"port\":1236,\"wire\":\"frame\",\"client\":\"SelfTest\"}", GetCurrentProcessId());
+    WriteFile(h, body, (DWORD)strlen(body), &w, NULL);
+    CloseHandle(h);
+    swprintf_s(f, MAX_PATH, L"%s\\999999.json", dir);      /* an image that has exited */
+    h = CreateFileW(f, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
+    WriteFile(h, "{\"pid\":999999,\"port\":1,\"client\":\"Gone\"}", 39, &w, NULL);
+    CloseHandle(h);
+    agents_use_registry(dir);
+    AgentImage got[4];
+    int n = agents_registry(got, 4);
+    EXPECT(n == 1 && !wcscmp(got[0].client, L"SelfTest") && got[0].pid == GetCurrentProcessId() && got[0].port == 1236,
+           "agents: the registry lists the running image and leaves out one whose process is gone");
+    DeleteFileW(f);
+    swprintf_s(f, MAX_PATH, L"%s\\%lu.json", dir, GetCurrentProcessId());
+    DeleteFileW(f);
+    RemoveDirectoryW(dir);
+    agents_use_registry(L"");
+}
+
 int hotcorner_selftest(void)
 {
     Settings saved = g_set;
@@ -1105,6 +1175,7 @@ int hotcorner_selftest(void)
     test_downloads();
     test_workspace();
     test_rescue();
+    test_agents();
     trace("selftest done: %d failure(s)", g_fails);
     g_set = saved;
     return g_fails;

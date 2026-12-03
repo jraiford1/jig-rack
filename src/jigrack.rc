@@ -121,6 +121,19 @@ BEGIN
     AUTOCHECKBOX    "Security &alert: a warning icon only when Windows Security needs attention", IDC_TI_SECURITY, 7, 26, 380, 10
 END
 
+IDD_PAGE_AGENTS DIALOGEX 0, 0, 296, 208
+STYLE DS_SETFONT | DS_CONTROL | WS_CHILD
+EXSTYLE WS_EX_CONTROLPARENT
+FONT 9, "Segoe UI", 400, 0, 0x1
+BEGIN
+    AUTOCHECKBOX    "&Keep each LabWare image's windows on the desktop of the agent terminal using it", IDC_AG_ON, 7, 8, 380, 10
+    LTEXT           "&Images:", -1, 7, 26, 100, 8
+    LISTBOX         IDC_AG_LIST, 7, 37, 330, 62, LBS_NOINTEGRALHEIGHT | LBS_NOSEL | WS_VSCROLL | WS_HSCROLL | WS_BORDER | WS_TABSTOP
+    PUSHBUTTON      "&Refresh", IDC_AG_REFRESH, 341, 37, 50, 14
+    LTEXT           "A terminal is paired with an image when its Claude Code session uses the aiapi tools (a hook runs JigRack.exe --pair). The latest session to use an image gets its windows. Add the hook to %USERPROFILE%\\.claude\\settings.json:", IDC_AG_NOTE, 7, 106, 384, 26
+    PUSHBUTTON      "&Copy the hook settings", IDC_AG_COPY, 7, 135, 96, 14
+END
+
 IDD_PAGE_WORKSPACE DIALOGEX 0, 0, 400, 274
 STYLE DS_SETFONT | DS_CONTROL | WS_CHILD
 EXSTYLE WS_EX_CONTROLPARENT

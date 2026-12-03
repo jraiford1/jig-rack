@@ -15,7 +15,7 @@
 #pragma comment(lib, "uxtheme.lib")
 #pragma comment(lib, "comdlg32.lib")
 
-enum { PAGE_MOUSE, PAGE_CORNERS, PAGE_DOWNLOADS, PAGE_WORKSPACE, PAGE_TRAY, PAGES };
+enum { PAGE_MOUSE, PAGE_CORNERS, PAGE_DOWNLOADS, PAGE_WORKSPACE, PAGE_TRAY, PAGE_AGENTS, PAGES };
 
 static HINSTANCE g_inst;
 static HWND g_dlg, g_tab, g_pages[PAGES];
@@ -1239,9 +1239,82 @@ static INT_PTR CALLBACK tray_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     return FALSE;
 }
 
+/* ---------------------------------------------------------------- Agents tab ---------------------------------- */
+
+static void agents_fill(HWND h)
+{
+    g_filling = TRUE;
+    CheckDlgButton(h, IDC_AG_ON, g_set.agentsOn ? BST_CHECKED : BST_UNCHECKED);
+    HWND lb = GetDlgItem(h, IDC_AG_LIST);
+    SendMessageW(lb, LB_RESETCONTENT, 0, 0);
+    if (!g_snapshot) agents_scan();
+    AgentImage a[MAX_AGENT_IMAGES];
+    int n = agents_list(a, MAX_AGENT_IMAGES), widest = 0;
+    HDC dc = GetDC(lb);
+    HFONT old = SelectObject(dc, (HFONT)SendMessageW(lb, WM_GETFONT, 0, 0));
+    for (int i = 0; i < n; i++) {
+        wchar_t t[300];
+        SIZE sz;
+        agents_describe(&a[i], t, ARRAYSIZE(t));
+        SendMessageW(lb, LB_ADDSTRING, 0, (LPARAM)t);
+        if (GetTextExtentPoint32W(dc, t, (int)wcslen(t), &sz) && sz.cx > widest) widest = sz.cx;
+    }
+    SelectObject(dc, old);
+    ReleaseDC(lb, dc);
+    if (!n) SendMessageW(lb, LB_ADDSTRING, 0, (LPARAM)L"(no LabWare image running with AIApi)");
+    SendMessageW(lb, LB_SETHORIZONTALEXTENT, widest + 8, 0);
+    g_filling = FALSE;
+}
+
+static INT_PTR CALLBACK agents_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
+{
+    (void)lp;
+    switch (msg) {
+    case WM_INITDIALOG:
+        g_pages[PAGE_AGENTS] = h;
+        agents_fill(h);
+        return TRUE;
+    case WM_SHOWWINDOW:
+        if (wp) agents_fill(h);
+        break;
+    case WM_COMMAND:
+        if (g_filling) break;
+        switch (LOWORD(wp)) {
+        case IDC_AG_ON:
+            g_set.agentsOn = IsDlgButtonChecked(h, IDC_AG_ON) == BST_CHECKED;
+            save_and_apply(0);
+            if (!g_snapshot) agents_apply();
+            agents_fill(h);
+            return TRUE;
+        case IDC_AG_REFRESH:
+            agents_fill(h);
+            return TRUE;
+        case IDC_AG_COPY: {
+            wchar_t t[1024];
+            agents_hook_json(t, ARRAYSIZE(t));
+            size_t bytes = (wcslen(t) + 1) * sizeof(wchar_t);
+            HGLOBAL mem = GlobalAlloc(GMEM_MOVEABLE, bytes);
+            if (mem && OpenClipboard(h)) {
+                memcpy(GlobalLock(mem), t, bytes);
+                GlobalUnlock(mem);
+                EmptyClipboard();
+                if (SetClipboardData(CF_UNICODETEXT, mem)) mem = NULL;
+                CloseClipboard();
+            }
+            if (mem) GlobalFree(mem);
+            SetDlgItemTextW(h, IDC_AG_COPY, L"Copied");
+            return TRUE;
+        }
+        }
+        break;
+    }
+    return FALSE;
+}
+
 void settings_window_refresh(void)
 {
     if (g_pages[PAGE_DOWNLOADS]) dl_fill(g_pages[PAGE_DOWNLOADS]);
+    if (g_pages[PAGE_AGENTS]) agents_fill(g_pages[PAGE_AGENTS]);
 }
 
 /* ---------------------------------------------------------------- the window ---------------------------------- */
@@ -1272,9 +1345,10 @@ static INT_PTR CALLBACK main_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         SendMessageW(h, WM_SETICON, ICON_SMALL, (LPARAM)LoadImageW(g_inst, MAKEINTRESOURCEW(IDI_APP), IMAGE_ICON,
                      GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), 0));
         g_tab = GetDlgItem(h, IDC_TABS);
-        static const wchar_t *names[PAGES] = { L"Mouse", L"Hot Corners", L"Downloads", L"Workspace", L"Tray Icons" };
-        static const int ids[PAGES] = { IDD_PAGE_MOUSE, IDD_PAGE_CORNERS, IDD_PAGE_DOWNLOADS, IDD_PAGE_WORKSPACE, IDD_PAGE_TRAY };
-        static const DLGPROC procs[PAGES] = { mouse_proc, corners_proc, downloads_proc, workspace_proc, tray_proc };
+        static const wchar_t *names[PAGES] = { L"Mouse", L"Hot Corners", L"Downloads", L"Workspace", L"Tray Icons", L"Agents" };
+        static const int ids[PAGES] = { IDD_PAGE_MOUSE, IDD_PAGE_CORNERS, IDD_PAGE_DOWNLOADS, IDD_PAGE_WORKSPACE, IDD_PAGE_TRAY,
+                                        IDD_PAGE_AGENTS };
+        static const DLGPROC procs[PAGES] = { mouse_proc, corners_proc, downloads_proc, workspace_proc, tray_proc, agents_proc };
         for (int k = 0; k < PAGES; k++) {
             TCITEMW ti = {0};
             ti.mask = TCIF_TEXT;
@@ -1382,7 +1456,7 @@ int settings_window_snapshots(HINSTANCE inst, const wchar_t *dir)
     for (int i = 0; i < 300 && g_searching; i++) pump(100);   /* up to 30 s for the mouse search */
     pump(300);
     static const wchar_t *names[PAGES] = { L"settings-mouse", L"settings-hot-corners", L"settings-downloads",
-                                           L"settings-workspace", L"settings-tray-icons" };
+                                           L"settings-workspace", L"settings-tray-icons", L"settings-agents" };
     for (int k = 0; k < PAGES; k++) {
         TabCtrl_SetCurSel(g_tab, k);
         show_page(k);

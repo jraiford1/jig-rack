@@ -2,7 +2,7 @@
  * log. Change all four lines together, and the version in jigrack.manifest to match.
  * Copyright (C) 2026 Jon Raiford. GPL-3.0-or-later; see LICENSE. */
 #pragma once
-#define JR_VERSION_NUM   1,3,7,0
-#define JR_VERSION_STR   "1.3.7"
-#define JR_VERSION_WSTR  L"1.3.7"
-#define JR_VERSION_RC    "1.3.7.0"
+#define JR_VERSION_NUM   1,4,0,0
+#define JR_VERSION_STR   "1.4.0"
+#define JR_VERSION_WSTR  L"1.4.0"
+#define JR_VERSION_RC    "1.4.0.0"
