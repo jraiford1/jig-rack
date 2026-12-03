@@ -24,13 +24,14 @@ moving a window that Workspace placed doesn't change the Workspace layout.
 - Use what Windows tells you (registry change notifications, WinEvents, Security Center callbacks) rather than
   polling. If a feature has to poll, say why in the pull request.
 - Never delete the person's files or Windows' records. Anything that moves or renames files can be undone.
-- A feature that changes things gets a diagnostic (`JigRack.exe --<name> <log file>`) that reports what it would
-  do and changes nothing.
+- If a feature moves, renames or changes things, add a command-line option that writes to a log what it would do,
+  without doing it (like `--offscreen <log file>`), so it can be checked safely on a real PC.
 - A control does what its label says, to the thing the person picked, and nothing else.
 
 ## Code
 
-- Native C with Win32 and the Windows SDK only: no new libraries or runtimes. Match the style of the file you're in.
+- Native C with Win32 and the Windows SDK. A new library or runtime may be fine, but the pull request has to say why
+  it's needed, and it's discussed before the pull request is accepted. Match the style of the file you're in.
 - `build.cmd` builds with no new warnings, and `JigRack.exe --selftest <log file>` reports `0 failure(s)`. New logic
   comes with self-tests.
 - New files carry the same GPL-3.0-or-later notice as the others.
