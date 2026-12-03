@@ -721,6 +721,7 @@ static void test_settings_file(void)
     a.dlCount = 35;
     a.dlSort = DL_SORT_SIZE;
     a.dlDescending = 0;
+    a.dlAllDesktops = 0;
     a.weekday = 1;
     a.appCount = 2;
     wcscpy_s(a.apps[0].name, 64, L"Outlook");
@@ -768,7 +769,7 @@ static void test_settings_file(void)
                 wcscmp(a.deviceName, b.deviceName) == 0 && a.showMeter == b.showMeter && a.ruleCount == b.ruleCount &&
                 a.lowPercent == b.lowPercent && a.dlButton == b.dlButton && a.dlAllMonitors == b.dlAllMonitors &&
                 !wcscmp(a.dlIcon, b.dlIcon) && !wcscmp(a.dlFolder, b.dlFolder) && a.dlCount == b.dlCount &&
-                a.dlSort == b.dlSort && a.dlDescending == b.dlDescending && a.weekday == b.weekday && a.appCount == b.appCount &&
+                a.dlSort == b.dlSort && a.dlDescending == b.dlDescending && a.dlAllDesktops == b.dlAllDesktops && a.weekday == b.weekday && a.appCount == b.appCount &&
                 memcmp(a.apps, b.apps, a.appCount * sizeof(App)) == 0 && a.nextAppId == b.nextAppId &&
                 a.layoutCount == b.layoutCount && memcmp(a.layouts, b.layouts, a.layoutCount * sizeof(Layout)) == 0 &&
                 memcmp(a.rules, b.rules, sizeof a.rules) == 0;
@@ -795,7 +796,7 @@ static void test_settings_file(void)
     DeleteFileW(tmp);
     settings_load(&b);
     EXPECT(b.mouseType == MOUSE_NONE && b.ruleCount == 0 && b.lowPercent == 20 && b.appCount == 0 && b.layoutCount == 0 &&
-           !b.dlButton && b.dlAllMonitors && b.dlCount == 20 && b.dlSort == DL_SORT_ADDED && b.dlDescending && !b.weekday && !b.trayShowNew && !b.traySecurity && !b.dlIcon[0] && !b.dlFolder[0],
+           !b.dlButton && b.dlAllMonitors && b.dlAllDesktops && b.dlCount == 20 && b.dlSort == DL_SORT_ADDED && b.dlDescending && !b.weekday && !b.trayShowNew && !b.traySecurity && !b.dlIcon[0] && !b.dlFolder[0],
            "no settings file: the defaults (nothing set up: no hot corners, no Downloads button, no apps)");
     settings_use_file(old);
 }

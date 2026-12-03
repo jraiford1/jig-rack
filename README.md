@@ -120,8 +120,9 @@ Downloads icon unless you pick another, with no label, so it takes about as much
   **Downloads settings…**, above Windows' own "Close window".
 - Files still downloading (`.crdownload`, `.part` and the like), hidden files and `desktop.ini` are left out.
 
-Set it up in **Settings → Downloads**: turn the button on, **On all monitors** (otherwise only the main one), the
-icon (**Change icon…** picks one from any `.ico`, `.exe` or `.dll`; **Default** goes back to Windows' Downloads
+Set it up in **Settings → Downloads**: turn the button on, **On all monitors** (otherwise only the main one),
+**On all virtual desktops** (on unless you untick it; otherwise the button is only on the desktop that was showing
+when Jig Rack started, as with any window), the icon (**Change icon…** picks one from any `.ico`, `.exe` or `.dll`; **Default** goes back to Windows' Downloads
 icon), the folder (any folder, not just Downloads), and **Show** [20] **items**, **Sorted by** [Date Created]
 [Newest first]. The sort decides both which items you get and their order: Date Created (when the file arrived; a
 file moved in from the same drive keeps its old date), Date Modified, Name, Size (folders count as nothing) or Kind

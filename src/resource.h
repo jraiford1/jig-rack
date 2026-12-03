@@ -50,6 +50,7 @@
 #define IDC_DL_DEFFOLDER        1314
 #define IDC_DL_ORDER            1315
 #define IDC_DL_SORTLABEL        1316
+#define IDC_DL_ALLDESKTOPS      1317
 
 #define IDC_WS_APPS             1400
 #define IDC_WS_ADD              1401

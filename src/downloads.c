@@ -785,6 +785,8 @@ void downloads_write_preview(const wchar_t *dir)
     DeleteObject(bmp);
 }
 
+#define TIMER_ALL_DESKTOPS 2                                    /* put the button window on every desktop */
+
 static LRESULT CALLBACK button_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
 {
     switch (msg) {
@@ -919,6 +921,17 @@ static LRESULT CALLBACK button_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     case WM_TIMER:
         if (wp == 1) DwmInvalidateIconicBitmaps(w);
+        else if (wp == TIMER_ALL_DESKTOPS) {
+            /* On every virtual desktop, so the button is on each desktop's taskbar, not just the one Jig Rack started
+               on. Only this window, for as long as it lives: no setting of Windows' is changed. Explorer needs a
+               moment to know a new window, so this tries again for a few seconds. */
+            UINT_PTR tries = (UINT_PTR)GetPropW(w, L"JigRackPinTries") + 1;
+            SetPropW(w, L"JigRackPinTries", (HANDLE)tries);
+            if (desktops_pin_window(w, TRUE) || tries >= 10) {
+                KillTimer(w, TIMER_ALL_DESKTOPS);
+                RemovePropW(w, L"JigRackPinTries");
+            }
+        }
         return 0;
     case WM_CLOSE:
         panel_close();
@@ -966,6 +979,7 @@ static BOOL CALLBACK add_monitor(HMONITOR mon, HDC dc, LPRECT r, LPARAM lp)
     DwmSetWindowAttribute(b->hwnd, DWMWA_HAS_ICONIC_BITMAP, &on, sizeof on);
     DwmSetWindowAttribute(b->hwnd, DWMWA_DISALLOW_PEEK, &on, sizeof on);
     SetTimer(b->hwnd, 1, 30000, NULL);                               /* the preview catches up with new downloads */
+    if (g_set.dlAllDesktops && desktops_available()) SetTimer(b->hwnd, TIMER_ALL_DESKTOPS, 500, NULL);
     UINT dx = 96, dy;
     GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &dx, &dy);
     b->big = downloads_load_icon(GetSystemMetricsForDpi(SM_CXICON, dx));
