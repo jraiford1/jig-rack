@@ -49,21 +49,20 @@ BEGIN
     DEFPUSHBUTTON   "Close", IDOK, 363, 309, 50, 14
 END
 
-IDD_PAGE_MOUSE DIALOGEX 0, 0, 296, 208
+IDD_PAGE_DEVICES DIALOGEX 0, 0, 296, 208
 STYLE DS_SETFONT | DS_CONTROL | WS_CHILD
 EXSTYLE WS_EX_CONTROLPARENT
 FONT 9, "Segoe UI", 400, 0, 0x1
 BEGIN
-    LTEXT           "Mouse &type:", -1, 7, 10, 50, 8
-    COMBOBOX        IDC_MOUSE_TYPE, 60, 8, 150, 60, CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
-    LTEXT           "&Mouse to show:", IDC_MOUSE_LISTLABEL, 7, 30, 200, 8
-    LISTBOX         IDC_MOUSE_LIST, 7, 41, 282, 92, LBS_NOTIFY | LBS_NOINTEGRALHEIGHT | WS_VSCROLL | WS_BORDER | WS_TABSTOP
-    LTEXT           "", IDC_MOUSE_STATUS, 7, 139, 224, 18
-    PUSHBUTTON      "&Refresh", IDC_MOUSE_REFRESH, 239, 138, 50, 14
-    AUTOCHECKBOX    "&Show the mouse battery meter in place of the Jig Rack icon", IDC_MOUSE_METER, 7, 164, 282, 10
-    LTEXT           "&Low battery at or below:", IDC_MOUSE_LOWLABEL, 7, 185, 84, 8
-    EDITTEXT        IDC_MOUSE_LOW, 92, 183, 24, 12, ES_NUMBER
-    LTEXT           "%  (the meter turns red; hot corners can warn)", IDC_MOUSE_LOWNOTE, 120, 185, 170, 8
+    AUTOCHECKBOX    "Show the &battery levels of mice and keyboards (Logitech and Bluetooth)", IDC_BAT_ON, 7, 8, 282, 10
+    LTEXT           "&Found:", IDC_BAT_LISTLABEL, 7, 28, 200, 8
+    LISTBOX         IDC_BAT_LIST, 7, 39, 282, 94, LBS_NOSEL | LBS_NOINTEGRALHEIGHT | WS_VSCROLL | WS_BORDER | WS_TABSTOP
+    LTEXT           "", IDC_BAT_STATUS, 7, 139, 224, 18
+    PUSHBUTTON      "&Refresh", IDC_BAT_REFRESH, 239, 138, 50, 14
+    AUTOCHECKBOX    "&Show the lowest battery in place of the Jig Rack icon", IDC_BAT_METER, 7, 164, 282, 10
+    LTEXT           "&Low battery at or below:", IDC_BAT_LOWLABEL, 7, 185, 84, 8
+    EDITTEXT        IDC_BAT_LOW, 92, 183, 24, 12, ES_NUMBER
+    LTEXT           "%  (the meter turns red; hot corners can warn)", IDC_BAT_LOWNOTE, 120, 185, 170, 8
 END
 
 IDD_PAGE_CORNERS DIALOGEX 0, 0, 296, 208
@@ -87,7 +86,7 @@ BEGIN
     LTEXT           "&Delay (seconds):", -1, 15, 172, 56, 8
     EDITTEXT        IDC_RULE_DELAY, 72, 170, 36, 12, ES_AUTOHSCROLL
     AUTOCHECKBOX    "Show the c&ountdown", IDC_RULE_COUNTDOWN, 122, 171, 120, 10
-    AUTOCHECKBOX    "Warn if mouse &battery is low", IDC_RULE_WARN, 132, 185, 140, 10
+    AUTOCHECKBOX    "Warn if a &battery is low", IDC_RULE_WARN, 132, 185, 140, 10
 END
 
 IDD_PAGE_DOWNLOADS DIALOGEX 0, 0, 296, 208

@@ -185,7 +185,7 @@ static BOOL rule_step(int i, POINT p, BOOL ok, BOOL button, ULONGLONG now)
 
 /* ---------------------------------------------------------------- countdown ----------------------------------- */
 /* While the cursor rests in a corner, a big white number with a black outline counts down beside the corner,
-   inside the screen; with a rule's "warn if the mouse battery is low" and a low mouse, a red line under it (over
+   inside the screen; with a rule's "warn if a battery is low" and a low device, a red line under it (over
    it, at a bottom corner) says so. A layered, click-through, never-activated topmost window, so it can't take a
    click or the focus. Shown from 0.5 s in (a quick trip to a close button doesn't flash it); redrawn only when what
    it shows changes. */
@@ -257,7 +257,7 @@ static void overlay_draw(GpGraphics *g, int w, int h, int n, int warn, int corne
     }
     if (warn >= 0) {
         wchar_t text[64];
-        swprintf_s(text, 64, L"Mouse battery %d%% \x2014 charge it", warn);
+        swprintf_s(text, 64, L"Battery %d%% \x2014 charge it", warn);
         REAL top = n > 0 ? (bottom ? numTop - line : (REAL)size) : 0;
         GpRectF box = { 0, top, (REAL)w, (REAL)line };
         REAL em = (REAL)MulDiv(21, dpi, 96);
@@ -422,7 +422,7 @@ static BOOL rule_overlay(int i, ULONGLONG now, int *n, int *warn, ULONGLONG *rem
     if (!rule_dwelling(i, now, remain)) return FALSE;
     if (!g_set.rules[i].countdown) return FALSE;
     *n = (int)((*remain + 999) / 1000);
-    if (g_set.rules[i].warnLow && mouse_battery_low()) *warn = g_battery.percent;
+    if (g_set.rules[i].warnLow) *warn = battery_low(&g_devices);
     return TRUE;
 }
 
@@ -646,34 +646,62 @@ static void test_more_rules(const MonitorDesc *m, int n)
 
 static void test_low_battery(void)
 {
-    Battery saved = g_battery;
+    Devices saved = g_devices;
     one_rule(&g_set);
-    g_set.mouseType = MOUSE_LOGITECH;
-    g_set.productId = 0xC547;
-    g_set.deviceIndex = 1;
+    g_set.batteryOn = 1;
     g_set.lowPercent = 20;
     g_set.rules[0].warnLow = 1;
-    ZeroMemory(&g_battery, sizeof g_battery);
-    g_battery.ok = 1;
-    g_battery.percent = 15;
-    EXPECT(mouse_battery_low(), "low battery: 15% with the level at 20%: low");
-    g_battery.percent = 20;
-    EXPECT(mouse_battery_low(), "low battery: 20%, at the level: low");
-    g_battery.percent = 21;
-    EXPECT(!mouse_battery_low(), "low battery: 21%: not low");
-    g_battery.percent = 15;
-    g_battery.charging = 1;
-    EXPECT(!mouse_battery_low(), "low battery: 15% but charging: no warning");
-    g_battery.charging = 0;
-    g_battery.stale = 1;
-    EXPECT(mouse_battery_low(), "low battery: 15%, mouse asleep (last reading): low");
-    g_battery.ok = 0;
-    EXPECT(!mouse_battery_low(), "low battery: no reading: no warning");
-    g_battery.ok = 1;
-    g_battery.stale = 0;
-    g_set.mouseType = MOUSE_NONE;
-    EXPECT(!mouse_battery_low(), "low battery: no mouse chosen: no warning");
-    g_set.mouseType = MOUSE_LOGITECH;
+    ZeroMemory(&g_devices, sizeof g_devices);
+    g_devices.count = 2;
+    DeviceStatus *m = &g_devices.d[0], *k = &g_devices.d[1];
+    wcscpy_s(m->name, 64, L"G502 X LIGHTSPEED");
+    m->kind = DEV_MOUSE;
+    m->b.ok = 1;
+    m->b.percent = 15;
+    wcscpy_s(k->name, 64, L"Keys & Co");
+    k->kind = DEV_KEYBOARD;
+    k->b.ok = 1;
+    k->b.percent = 70;
+    EXPECT(battery_lowest(&g_devices) == 0 && battery_low(&g_devices) == 15, "low battery: the mouse at 15% is the lowest, and low (level 20%)");
+    m->b.percent = 20;
+    EXPECT(battery_low(&g_devices) == 20, "low battery: 20%, at the level: low");
+    m->b.percent = 21;
+    EXPECT(battery_low(&g_devices) == -1, "low battery: 21%: not low");
+    k->b.percent = 12;
+    EXPECT(battery_lowest(&g_devices) == 1 && battery_low(&g_devices) == 12, "low battery: the keyboard at 12% is now the lowest, and low");
+    k->b.charging = 1;
+    EXPECT(battery_lowest(&g_devices) == 1 && battery_low(&g_devices) == -1, "low battery: the lowest is charging: shown, but no warning");
+    k->b.charging = 0;
+    k->b.stale = 1;
+    EXPECT(battery_low(&g_devices) == 12, "low battery: 12%, keyboard asleep (last reading): low");
+    k->b.ok = 0;
+    EXPECT(battery_lowest(&g_devices) == 0 && battery_low(&g_devices) == -1, "low battery: a device with no reading counts for nothing");
+    g_set.batteryOn = 0;
+    k->b.ok = 1;
+    EXPECT(battery_low(&g_devices) == -1, "low battery: the battery jig off: no warning");
+    g_set.batteryOn = 1;
+    k->b.stale = 0;
+    wchar_t lbl[160];
+    battery_label(k, lbl, ARRAYSIZE(lbl));
+    EXPECT(!wcscmp(lbl, L"Keys && Co\t12%"), "battery menu: name (& doubled), a tab, the level");
+    k->b.stale = 1;
+    k->b.approx = 1;
+    battery_label(k, lbl, ARRAYSIZE(lbl));
+    EXPECT(!wcscmp(lbl, L"Keys && Co\t~12% (last reading)"), "battery menu: an estimate from an asleep device");
+    k->b.stale = 0;
+    k->b.approx = 0;
+    k->b.charging = 1;
+    battery_label(k, lbl, ARRAYSIZE(lbl));
+    EXPECT(!wcscmp(lbl, L"Keys && Co\t12% charging"), "battery menu: charging");
+    k->b.charging = 0;
+    battery_tooltip(&g_devices, lbl, 128);
+    EXPECT(!wcscmp(lbl, L"G502 X LIGHTSPEED 21%\nKeys & Co 12%"), "battery tooltip: a line per device");
+    Devices none = { 0 };
+    battery_tooltip(&none, lbl, 128);
+    EXPECT(battery_lowest(&none) == -1 && !wcscmp(lbl, L"No mouse or keyboard found"),
+           "battery: no device: no meter (the Jig Rack icon) and the tooltip says so");
+    m->b.percent = 15;
+    k->b.percent = 70;
 
     reset_runs();
     POINT c = g_run[0].pt[0];
@@ -692,10 +720,10 @@ static void test_low_battery(void)
     any = rule_overlay(0, t + 1200, &n, &w, &rem);
     EXPECT(any && n == 4 && w == -1, "warning off: the countdown alone");
     g_set.rules[0].warnLow = 1;
-    g_battery.percent = 60;
+    m->b.percent = 60;
     any = rule_overlay(0, t + 1200, &n, &w, &rem);
-    EXPECT(any && n == 4 && w == -1, "warning on but the mouse at 60%: the countdown alone");
-    g_battery = saved;
+    EXPECT(any && n == 4 && w == -1, "warning on but every device above the level: the countdown alone");
+    g_devices = saved;
 }
 
 static void test_settings_file(void)
@@ -708,10 +736,7 @@ static void test_settings_file(void)
     settings_use_file(tmp);
     Settings a, b;
     one_rule(&a);
-    a.mouseType = MOUSE_LOGITECH;
-    a.productId = 0xC547;
-    a.deviceIndex = 2;
-    wcscpy_s(a.deviceName, 64, L"G502 X LIGHTSPEED \x2014 \x00e9\x00e8");
+    a.batteryOn = 1;
     a.showMeter = 0;
     a.lowPercent = 35;
     a.dlButton = 1;
@@ -765,8 +790,7 @@ static void test_settings_file(void)
     wcscpy_s(a.rules[2].monitorName, 64, L"\x00c9cran externe");
     BOOL saved = settings_save(&a);
     settings_load(&b);
-    BOOL same = saved && a.mouseType == b.mouseType && a.productId == b.productId && a.deviceIndex == b.deviceIndex &&
-                wcscmp(a.deviceName, b.deviceName) == 0 && a.showMeter == b.showMeter && a.ruleCount == b.ruleCount &&
+    BOOL same = saved && a.batteryOn == b.batteryOn && a.showMeter == b.showMeter && a.ruleCount == b.ruleCount &&
                 a.lowPercent == b.lowPercent && a.dlButton == b.dlButton && a.dlAllMonitors == b.dlAllMonitors &&
                 !wcscmp(a.dlIcon, b.dlIcon) && !wcscmp(a.dlFolder, b.dlFolder) && a.dlCount == b.dlCount &&
                 a.dlSort == b.dlSort && a.dlDescending == b.dlDescending && a.dlAllDesktops == b.dlAllDesktops && a.weekday == b.weekday && a.appCount == b.appCount &&
@@ -778,24 +802,33 @@ static void test_settings_file(void)
     settings_save(&a);
     settings_load(&b);
     EXPECT(b.ruleCount == 1 && memcmp(&a.rules[0], &b.rules[0], sizeof(Rule)) == 0, "settings file: removing rules");
-    Settings c;
-    settings_defaults(&c);
-    c.mouseType = MOUSE_BLUETOOTH;
-    wcscpy_s(c.deviceId, 200, L"BTHLE\\DEV_A1B2C3D4E5F6\\7&1234ABCD&0&A1B2C3D4E5F6");
-    wcscpy_s(c.deviceName, 64, L"MX Anywhere 3S");
-    settings_save(&c);
-    settings_load(&b);
-    EXPECT(b.mouseType == MOUSE_BLUETOOTH && wcscmp(b.deviceId, c.deviceId) == 0 && mouse_chosen(&b),
-           "settings file: a Bluetooth mouse");
-    DeviceList bt;
-    int nbt = bt_list_devices(&bt), agree = 0;
-    for (int i = 0; i < nbt; i++) agree += bt_battery(bt.d[i].id) == bt.d[i].percent;
+    /* Settings from before the battery jig tracked every device: one chosen mouse turns it on, none leaves it off. */
+    static const struct { const wchar_t *type; int on; } legacy[] = { { L"logitech", 1 }, { L"bluetooth", 1 }, { L"none", 0 } };
+    BOOL olds = TRUE;
+    for (int k = 0; k < (int)ARRAYSIZE(legacy); k++) {
+        DeleteFileW(tmp);
+        WritePrivateProfileStringW(L"Mouse", L"Type", legacy[k].type, tmp);
+        WritePrivateProfileStringW(L"Mouse", L"Product", L"C547", tmp);
+        WritePrivateProfileStringW(L"Mouse", L"ShowMeter", L"0", tmp);
+        WritePrivateProfileStringW(L"Mouse", L"Low", L"30", tmp);
+        settings_load(&b);
+        olds &= b.batteryOn == legacy[k].on && !b.showMeter && b.lowPercent == 30;
+        settings_save(&b);
+        wchar_t left[16];
+        GetPrivateProfileStringW(L"Mouse", L"Type", L"", left, 16, tmp);
+        settings_load(&b);
+        olds &= !left[0] && b.batteryOn == legacy[k].on && !b.showMeter && b.lowPercent == 30;
+    }
+    EXPECT(olds, "settings file: the old one-mouse settings (a mouse chosen: battery on; none: off) carry over, then go");
+    Devices bt;
+    int nbt = bt_list_devices(&bt), kinds = 0;
+    for (int i = 0; i < nbt; i++) kinds += bt.d[i].kind == DEV_MOUSE || bt.d[i].kind == DEV_KEYBOARD;
     char line[120];
-    sprintf_s(line, sizeof line, "Bluetooth: %d device(s) reporting a battery level, %d read back the same", nbt, agree);
-    EXPECT(agree == nbt, line);
+    sprintf_s(line, sizeof line, "Bluetooth: %d mouse/mice and keyboard(s) reporting a battery level, each one or the other", nbt);
+    EXPECT(kinds == nbt, line);
     DeleteFileW(tmp);
     settings_load(&b);
-    EXPECT(b.mouseType == MOUSE_NONE && b.ruleCount == 0 && b.lowPercent == 20 && b.appCount == 0 && b.layoutCount == 0 &&
+    EXPECT(!b.batteryOn && b.showMeter && b.ruleCount == 0 && b.lowPercent == 20 && b.appCount == 0 && b.layoutCount == 0 &&
            !b.dlButton && b.dlAllMonitors && b.dlAllDesktops && b.dlCount == 20 && b.dlSort == DL_SORT_ADDED && b.dlDescending && !b.weekday && !b.trayShowNew && !b.traySecurity && !b.dlIcon[0] && !b.dlFolder[0],
            "no settings file: the defaults (nothing set up: no hot corners, no Downloads button, no apps)");
     settings_use_file(old);

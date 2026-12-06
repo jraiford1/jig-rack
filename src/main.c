@@ -1,6 +1,6 @@
 /*
  * Jig Rack -- a rack of small, purpose-built Windows tools ("jigs") in one notification-area app.
- *   - Mouse battery jig (mouse.c): battery level and charging state of a Logitech wireless mouse, without G HUB.
+ *   - Battery jig (mouse.c, bluetooth.c, battery.c): every Logitech and Bluetooth mouse and keyboard's level.
  *   - Hot corner jig (hotcorner.c): rest the cursor in a screen corner to lock the PC, sleep, show the desktop...
  *   - Eject media jig (media.c): safely remove a USB drive or memory card from the tray menu.
  *   - Downloads jig (downloads.c): a Downloads button on each monitor's taskbar with the newest downloads.
@@ -31,6 +31,7 @@
 #define ID_RESCUE    5
 #define ID_DESKTOP   6
 #define ID_EJECT     100                           /* + the drive's index in the menu's list */
+#define ID_BATTERY   200                           /* + the device's index in g_devices */
 
 /* ---------------------------------------------------------------- log ----------------------------------------- */
 /* What the app saw (settings, receiver, device, events, state changes, corners, actions), next to the exe.
@@ -65,23 +66,18 @@ static HINSTANCE g_inst;
 static NOTIFYICONDATAW g_nid;
 static HICON g_icon;
 static UINT g_taskbarCreated;
-Battery g_battery = { 0, 0, 0, 0, 0, L"reading\x2026" };   /* the last reading from the monitor thread */
+Devices g_devices;                                  /* the battery thread's last report */
 
-/* The battery meter when a mouse is chosen and "show the meter" is on; the Jig Rack icon otherwise. */
+/* The battery meter of the lowest device when the battery jig is on, "show the meter" is on and there is a device;
+   the Jig Rack icon otherwise. */
 void tray_refresh(void)
 {
     if (!g_nid.cbSize) return;
-    BOOL chosen = mouse_chosen(&g_set);
-    HICON icon = chosen && g_set.showMeter ? icon_meter(&g_battery) : icon_app(0);
+    int lowest = g_set.batteryOn ? battery_lowest(&g_devices) : -1;
+    HICON icon = lowest >= 0 && g_set.showMeter ? icon_meter(&g_devices.d[lowest].b) : icon_app(0);
     wchar_t tip[128];
-    const Battery *b = &g_battery;
-    if (!chosen) wcscpy_s(tip, 128, APP_NAME);
-    else if (b->ok && b->stale)
-        swprintf_s(tip, 128, L"%s\nMouse battery %s%d%% (last reading; %s)", APP_NAME, b->approx ? L"~" : L"", b->percent, b->state);
-    else if (b->ok)
-        swprintf_s(tip, 128, L"%s\nMouse battery %s%d%% - %s", APP_NAME, b->approx ? L"~" : L"", b->percent, b->state);
-    else
-        swprintf_s(tip, 128, L"%s\nMouse battery: %s", APP_NAME, b->state);
+    if (g_set.batteryOn) battery_tooltip(&g_devices, tip, ARRAYSIZE(tip));
+    else wcscpy_s(tip, ARRAYSIZE(tip), APP_NAME);
     g_nid.hIcon = icon;
     wcscpy_s(g_nid.szTip, ARRAYSIZE(g_nid.szTip), tip);
     Shell_NotifyIconW(NIM_MODIFY, &g_nid);
@@ -220,6 +216,13 @@ static void tray_menu(HWND hwnd)
     static Drive drives[MAX_DRIVES];
     int nd = media_list(drives, MAX_DRIVES);
     HMENU m = CreatePopupMenu();
+    int nb = g_set.batteryOn ? g_devices.count : 0;  /* each mouse and keyboard's level; choosing one opens Settings */
+    for (int i = 0; i < nb; i++) {
+        wchar_t t[160];
+        battery_label(&g_devices.d[i], t, ARRAYSIZE(t));
+        AppendMenuW(m, MF_STRING, ID_BATTERY + i, t);
+    }
+    if (nb) AppendMenuW(m, MF_SEPARATOR, 0, NULL);
     if (g_set.appCount) {
         AppendMenuW(m, MF_STRING, ID_WORKSPACE, L"&Launch workspace");
         AppendMenuW(m, MF_SEPARATOR, 0, NULL);
@@ -230,7 +233,7 @@ static void tray_menu(HWND hwnd)
     for (int i = 0; i < nd; i++) AppendMenuW(m, MF_STRING, ID_EJECT + i, drives[i].label);
     if (nd > 1) AppendMenuW(m, MF_STRING, ID_EJECT_ALL, L"Eject &all disks");
     if (nd) AppendMenuW(m, MF_SEPARATOR, 0, NULL);
-    AppendMenuW(m, MF_STRING, ID_SETTINGS, L"&Settings\x2026");
+    AppendMenuW(m, MF_STRING, ID_SETTINGS, L"Jig Rack &Settings\x2026");
     AppendMenuW(m, MF_SEPARATOR, 0, NULL);
     AppendMenuW(m, MF_STRING, ID_EXIT, L"E&xit");
     SetMenuDefaultItem(m, ID_SETTINGS, FALSE);
@@ -241,6 +244,7 @@ static void tray_menu(HWND hwnd)
     else if (cmd == ID_RESCUE) rescue_now();
     else if (cmd == ID_DESKTOP) desktops_pick(g_inst, hwnd);
     else if (cmd == ID_SETTINGS) settings_window_open(g_inst);
+    else if (cmd >= ID_BATTERY && cmd < ID_BATTERY + nb) settings_window_open_page(g_inst, 0);   /* the Devices tab */
     else if (cmd == ID_EXIT) DestroyWindow(hwnd);
     else if (cmd == ID_EJECT_ALL || (cmd >= ID_EJECT && cmd < ID_EJECT + nd)) {
         const Drive *list = cmd == ID_EJECT_ALL ? drives : &drives[cmd - ID_EJECT];
@@ -262,7 +266,7 @@ static LRESULT CALLBACK wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         add_tray(hwnd);
         hotcorner_init(g_inst, hwnd);
         hotcorner_apply();
-        mouse_start(hwnd);
+        battery_start(hwnd);
         downloads_init(g_inst);
         downloads_apply();
         trayicons_sweep(TRUE);
@@ -275,11 +279,12 @@ static LRESULT CALLBACK wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     case WM_SECURITY:
         security_refresh(hwnd, FALSE);
         return 0;
-    case WM_RESULT: {
-        Battery *b = (Battery *)lp;
-        g_battery = *b;
-        HeapFree(GetProcessHeap(), 0, b);
+    case WM_RESULT: {                                       /* the battery thread: the devices and their levels */
+        Devices *d = (Devices *)lp;
+        g_devices = *d;
+        HeapFree(GetProcessHeap(), 0, d);
         tray_refresh();
+        if (settings_window()) settings_window_refresh();
         return 0;
     }
     case WM_DL_COMMAND:                                     /* from a jump list entry, via a second copy */
@@ -374,9 +379,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show_cmd)
     }
     if (argv && (v = arg_after(argc, argv, L"--devices")) != NULL) {
         open_log(v);
-        DeviceList l;
-        trace("found %d Logitech mouse/mice", mouse_list_devices(&l));
-        trace("found %d Bluetooth device(s) reporting a battery level", bt_list_devices(&l));
+        Devices l;
+        trace("found %d Logitech mouse/mice and keyboard(s)", logi_list_devices(&l));
+        trace("found %d Bluetooth mouse/mice and keyboard(s) reporting a battery level", bt_list_devices(&l));
         CloseHandle(g_log);
         return 0;
     }

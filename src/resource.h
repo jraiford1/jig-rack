@@ -2,7 +2,7 @@
 #define IDI_APP                 1
 
 #define IDD_SETTINGS            100
-#define IDD_PAGE_MOUSE          101
+#define IDD_PAGE_DEVICES          101
 #define IDD_PAGE_CORNERS        102
 #define IDD_PAGE_DOWNLOADS      103
 #define IDD_PAGE_WORKSPACE      104
@@ -10,15 +10,15 @@
 
 #define IDC_TABS                1000
 
-#define IDC_MOUSE_TYPE          1100
-#define IDC_MOUSE_LIST          1101
-#define IDC_MOUSE_STATUS        1102
-#define IDC_MOUSE_REFRESH       1103
-#define IDC_MOUSE_METER         1104
-#define IDC_MOUSE_LISTLABEL     1105
-#define IDC_MOUSE_LOW           1106
-#define IDC_MOUSE_LOWLABEL      1107
-#define IDC_MOUSE_LOWNOTE       1108
+#define IDC_BAT_ON              1100
+#define IDC_BAT_LIST          1101
+#define IDC_BAT_STATUS        1102
+#define IDC_BAT_REFRESH       1103
+#define IDC_BAT_METER         1104
+#define IDC_BAT_LISTLABEL     1105
+#define IDC_BAT_LOW           1106
+#define IDC_BAT_LOWLABEL      1107
+#define IDC_BAT_LOWNOTE       1108
 
 #define IDC_RULES               1200
 #define IDC_RULE_ADD            1201

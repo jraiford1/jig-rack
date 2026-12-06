@@ -12,8 +12,7 @@
 
 /* Messages */
 #define WM_TRAY     (WM_APP + 1)     /* tray icon callback */
-#define WM_RESULT   (WM_APP + 2)     /* monitor thread -> tray window: lp = Battery* (HeapAlloc'd) */
-#define WM_DEVICES  (WM_APP + 3)     /* device search -> settings window: lp = DeviceList* (HeapAlloc'd) */
+#define WM_RESULT   (WM_APP + 2)     /* battery thread -> tray window: lp = Devices* (HeapAlloc'd) */
 #define WM_EJECTED  (WM_APP + 4)     /* eject worker -> tray window: lp = EjectResult* (HeapAlloc'd) */
 
 /* ---------------------------------------------------------------- log (main.c) -------------------------------- */
@@ -21,7 +20,6 @@ void trace(const char *fmt, ...);
 extern HANDLE g_log;
 
 /* ---------------------------------------------------------------- settings (settings.c) ----------------------- */
-enum { MOUSE_NONE, MOUSE_LOGITECH, MOUSE_BLUETOOTH, MOUSE_TYPES };
 enum { CORNER_TL, CORNER_TR, CORNER_BL, CORNER_BR, CORNERS };
 enum { WHERE_WORKSPACE, WHERE_ANY, WHERE_MONITOR };
 enum { ACT_LOCK, ACT_SLEEP, ACT_SCREENS_OFF, ACT_SHOW_DESKTOP, ACT_TASK_VIEW, ACT_RUN, ACTIONS };
@@ -33,7 +31,7 @@ typedef struct {
     int action;                 /* ACT_* */
     int delayMs;                /* how long the cursor rests in the corner before the action */
     int countdown;              /* show the on-screen countdown */
-    int warnLow;                /* while dwelling, warn if the mouse battery is low */
+    int warnLow;                /* while dwelling, warn if a mouse or keyboard battery is low */
     wchar_t monitor[256];       /* WHERE_MONITOR: the monitor's device path (stable across docking) */
     wchar_t monitorName[64];    /* its friendly name, for showing it while it isn't connected */
     wchar_t command[512];       /* ACT_RUN */
@@ -74,12 +72,8 @@ typedef struct {                /* a saved monitor setup ("2026-11-24-1") and wh
 } Layout;
 
 typedef struct {
-    int mouseType;              /* MOUSE_* */
-    WORD productId;             /* Logitech: USB product ID of the receiver (or wired mouse) the mouse is on; 0 = none */
-    int deviceIndex;            /* its HID++ device index there: 1..6 on a receiver, 255 wired */
-    wchar_t deviceName[64];     /* for display */
-    wchar_t deviceId[200];      /* Bluetooth: the device node that reports the battery (PnP instance ID) */
-    int showMeter;              /* tray shows the battery meter instead of the Jig Rack icon */
+    int batteryOn;              /* battery jig: every Logitech and Bluetooth mouse and keyboard's level */
+    int showMeter;              /* tray shows the lowest battery instead of the Jig Rack icon */
     int lowPercent;             /* "low battery": at or below this the meter is red and hot corners can warn */
     int ruleCount;
     Rule rules[MAX_RULES];
@@ -106,7 +100,6 @@ enum { DL_CMD_SORT_ADDED, DL_CMD_SORT_MODIFIED, DL_CMD_SORT_NAME, DL_CMD_SORT_KI
        DL_CMD_OPEN, DL_CMD_SETTINGS, DL_CMDS };
 
 extern Settings g_set;
-BOOL mouse_chosen(const Settings *s);           /* a mouse of the chosen type is picked */
 void settings_defaults(Settings *s);
 void settings_load(Settings *s);
 BOOL settings_save(const Settings *s);
@@ -117,40 +110,37 @@ const wchar_t *corner_label(int corner);        /* "Top-right" */
 const wchar_t *action_label(int action);        /* "Lock the PC" */
 void rule_describe(const Rule *r, wchar_t *out, int cch);
 
-/* ---------------------------------------------------------------- mouse battery (mouse.c) -------------------- */
+/* ---------------------------------------------------------------- battery (battery.c, mouse.c, bluetooth.c) -- */
 typedef struct {
-    int ok;                     /* 1 if the mouse answered (now or earlier: see stale) */
+    int ok;                     /* 1 if the device answered (now or earlier: see stale) */
     int percent;
     int charging;
     int approx;                 /* percent estimated from voltage */
-    int stale;                  /* mouse not answering now; percent is the last reading */
+    int stale;                  /* not answering now (asleep or off); percent is the last reading */
     wchar_t state[32];
 } Battery;
 
-extern Battery g_battery;                       /* main.c: the last reading of the chosen mouse */
-BOOL mouse_battery_low(void);                   /* chosen, not charging, last reading <= g_set.lowPercent */
-
+enum { DEV_MOUSE, DEV_KEYBOARD };
+#define MAX_DEVICES 16
 typedef struct {
-    WORD productId;
-    BYTE index;
-    int type;                   /* HID++ device type: 3 mouse, 4 trackpad, 5 trackball; -1 unknown */
-    int percent;                /* -1 if no reading */
+    wchar_t key[220];           /* "logi:<path's receiver pid>:<slot>" or "bt:<PnP instance ID>": the same device again */
     wchar_t name[64];
     wchar_t via[64];            /* "USB Receiver, slot 1", "cable" or "Bluetooth" */
-    wchar_t id[200];            /* Bluetooth: PnP instance ID of the node reporting the battery */
-} FoundDevice;
+    int kind;                   /* DEV_MOUSE or DEV_KEYBOARD */
+    Battery b;
+} DeviceStatus;
+typedef struct { int count; DeviceStatus d[MAX_DEVICES]; } Devices;
 
-typedef struct { int count; FoundDevice d[24]; } DeviceList;
-
-void mouse_start(HWND notify);                  /* start the monitor thread; results arrive as WM_RESULT */
-void mouse_apply(void);                         /* g_set's mouse choice changed */
-void mouse_refresh(void);                       /* read the battery now */
-void mouse_search(HWND reply, int type);        /* find mice of a type on a worker thread; replies WM_DEVICES */
-int  mouse_list_devices(DeviceList *out);       /* Logitech search, on the calling thread */
-
-/* ---------------------------------------------------------------- Bluetooth (bluetooth.c) -------------------- */
-int  bt_list_devices(DeviceList *out);          /* paired Bluetooth devices that report a battery level */
-int  bt_battery(const wchar_t *id);             /* battery % of that device node, or -1 */
+extern Devices g_devices;                       /* main.c: what the battery thread last reported */
+int  battery_lowest(const Devices *d);          /* the device with the lowest reading, or -1 */
+int  battery_low(const Devices *d);             /* the lowest level worth a warning (on, not charging, <= low), or -1 */
+void battery_label(const DeviceStatus *d, wchar_t *out, int cch);   /* the menu item: name, a tab, the level */
+void battery_tooltip(const Devices *d, wchar_t *out, int cch);      /* a line per device */
+void battery_start(HWND notify);                /* start the battery thread; results arrive as WM_RESULT */
+void battery_apply(void);                       /* g_set.batteryOn changed */
+void battery_refresh(void);                     /* look for devices and read them now */
+int  logi_list_devices(Devices *out);           /* mouse.c: Logitech mice and keyboards, on the calling thread */
+int  bt_list_devices(Devices *out);             /* bluetooth.c: Bluetooth mice and keyboards that report a level */
 
 /* ---------------------------------------------------------------- icons (icons.c) ---------------------------- */
 HICON icon_meter(const Battery *b);             /* the battery meter for the tray */
@@ -198,7 +188,7 @@ void hotcorner_write_previews(const wchar_t *dir);   /* --preview: the countdown
 void tray_refresh(void);                        /* main.c: redraw the tray icon from g_set and the last reading */
 void settings_window_open(HINSTANCE inst);      /* settingswnd.c */
 void tray_notify(BOOL ok, const wchar_t *title, const wchar_t *text);   /* main.c: a notification from the tray icon */
-void settings_window_open_page(HINSTANCE inst, int page);   /* 0 Mouse, 1 Hot Corners, 2 Downloads */
+void settings_window_open_page(HINSTANCE inst, int page);   /* 0 Devices, 1 Hot Corners, 2 Downloads */
 void settings_window_refresh(void);             /* settings changed elsewhere (the jump list): show them */
 HWND settings_window(void);
 int  settings_window_snapshots(HINSTANCE inst, const wchar_t *dir);   /* --snap-settings: PNG of each tab */
