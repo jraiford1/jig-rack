@@ -252,7 +252,7 @@ the clock if you like. It shows on the main taskbar only, as all tray icons do. 
 The tray icon is the Jig Rack icon (a workshop pegboard with a wrench and a screwdriver), or the battery
 meter of the lowest mouse or keyboard if you've turned that on. Right-click it for the battery jig's devices and
 their levels (when it's on), **Launch workspace** (once there are apps on the Workspace tab), **Rescue off-screen windows**, **Move window to desktop**,
-**Eject** (one item per removable drive), **Settings…** and **Exit** (double-clicking the icon opens Settings too).
+**Eject** (one item per removable drive), **Jig Rack Settings…** and **Exit** (double-clicking the icon opens Settings too).
 
 **Settings** opens a window with a tab for each jig; its bottom-left corner shows the version and the commit it
 was built from (for example "Jig Rack 2.0.0.70 (1a2b3c4)"; see *Versions* below). Every change is saved and takes effect at once; there's

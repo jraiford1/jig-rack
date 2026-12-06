@@ -233,7 +233,7 @@ static void tray_menu(HWND hwnd)
     for (int i = 0; i < nd; i++) AppendMenuW(m, MF_STRING, ID_EJECT + i, drives[i].label);
     if (nd > 1) AppendMenuW(m, MF_STRING, ID_EJECT_ALL, L"Eject &all disks");
     if (nd) AppendMenuW(m, MF_SEPARATOR, 0, NULL);
-    AppendMenuW(m, MF_STRING, ID_SETTINGS, L"&Settings\x2026");
+    AppendMenuW(m, MF_STRING, ID_SETTINGS, L"Jig Rack &Settings\x2026");
     AppendMenuW(m, MF_SEPARATOR, 0, NULL);
     AppendMenuW(m, MF_STRING, ID_EXIT, L"E&xit");
     SetMenuDefaultItem(m, ID_SETTINGS, FALSE);
