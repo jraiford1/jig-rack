@@ -15,13 +15,10 @@
 #pragma comment(lib, "uxtheme.lib")
 #pragma comment(lib, "comdlg32.lib")
 
-enum { PAGE_MOUSE, PAGE_CORNERS, PAGE_DOWNLOADS, PAGE_WORKSPACE, PAGE_TRAY, PAGES };
+enum { PAGE_DEVICES, PAGE_CORNERS, PAGE_DOWNLOADS, PAGE_WORKSPACE, PAGE_TRAY, PAGES };
 
 static HINSTANCE g_inst;
 static HWND g_dlg, g_tab, g_pages[PAGES];
-static DeviceList g_devs;
-static BOOL g_searching;
-static int g_searchedType = -1;              /* the type g_devs lists; -1 = none yet */
 static MonitorDesc g_mons[16];
 static int g_nmons;
 static int g_rule = -1;                     /* selected hot corner rule */
@@ -29,159 +26,85 @@ static BOOL g_filling;                      /* filling controls: ignore their ch
 
 HWND settings_window(void) { return g_dlg; }
 
-enum { APPLY_MOUSE = 1, APPLY_CORNERS = 2, APPLY_DOWNLOADS = 4 };
+enum { APPLY_BATTERY = 1, APPLY_CORNERS = 2, APPLY_DOWNLOADS = 4 };
 static BOOL g_snapshot;                 /* --snap-settings: showing the real settings, never writing them */
 
 static void save_and_apply(int what)
 {
     if (!g_snapshot) settings_save(&g_set);
-    if (what & APPLY_MOUSE) mouse_apply();
+    if (what & APPLY_BATTERY) battery_apply();
     if (what & APPLY_CORNERS) hotcorner_apply();
     if (what & APPLY_DOWNLOADS) downloads_apply();
     tray_refresh();
 }
 
-/* ---------------------------------------------------------------- Mouse tab ----------------------------------- */
+/* ---------------------------------------------------------------- Devices tab --------------------------------- */
+/* The battery jig: on or off, the mice and keyboards it found (from the battery thread's last report, g_devices),
+   the meter and the low level. Nothing to pick: every one found counts. */
 
-static void mouse_fill_list(HWND pg)
+static void devices_fill(HWND pg)
 {
-    HWND lb = GetDlgItem(pg, IDC_MOUSE_LIST);
+    BOOL on = g_set.batteryOn;
+    g_filling = TRUE;
+    CheckDlgButton(pg, IDC_BAT_ON, on ? BST_CHECKED : BST_UNCHECKED);
+    HWND lb = GetDlgItem(pg, IDC_BAT_LIST);
     SendMessageW(lb, LB_RESETCONTENT, 0, 0);
-    int sel = -1;
-    for (int i = 0; i < g_devs.count; i++) {
-        const FoundDevice *d = &g_devs.d[i];
-        wchar_t t[200];
-        if (d->percent >= 0) swprintf_s(t, 200, L"%s \x2014 %d%%   (%s)", d->name, d->percent, d->via);
-        else swprintf_s(t, 200, L"%s   (%s)", d->name, d->via);
-        int idx = (int)SendMessageW(lb, LB_ADDSTRING, 0, (LPARAM)t);
-        SendMessageW(lb, LB_SETITEMDATA, idx, i);
-        if (g_set.mouseType == MOUSE_BLUETOOTH ? _wcsicmp(d->id, g_set.deviceId) == 0
-                                               : d->productId == g_set.productId && d->index == g_set.deviceIndex) sel = idx;
+    for (int i = 0; on && i < g_devices.count; i++) {
+        const DeviceStatus *d = &g_devices.d[i];
+        wchar_t level[64], t[200];
+        battery_label(d, level, ARRAYSIZE(level));                   /* "name<tab>level": keep the level */
+        const wchar_t *tab = wcschr(level, L'\t');
+        swprintf_s(t, ARRAYSIZE(t), L"%s   %s (%s, %s)", d->name, tab ? tab + 1 : L"",
+                   d->kind == DEV_KEYBOARD ? L"keyboard" : L"mouse", d->via);
+        SendMessageW(lb, LB_ADDSTRING, 0, (LPARAM)t);
     }
-    if (sel < 0 && mouse_chosen(&g_set)) {                   /* the chosen mouse, asleep, off or unplugged */
-        wchar_t t[200];
-        swprintf_s(t, 200, L"%s   (not found right now)", g_set.deviceName[0] ? g_set.deviceName
-                   : g_set.mouseType == MOUSE_BLUETOOTH ? L"Bluetooth device" : L"Logitech mouse");
-        sel = (int)SendMessageW(lb, LB_ADDSTRING, 0, (LPARAM)t);
-        SendMessageW(lb, LB_SETITEMDATA, sel, (LPARAM)-1);
-    }
-    SendMessageW(lb, LB_SETCURSEL, sel, 0);
+    if (on && !g_devices.count) SendMessageW(lb, LB_ADDSTRING, 0, (LPARAM)L"(none found yet)");
+    SetDlgItemTextW(pg, IDC_BAT_STATUS, !on ? L"" : g_devices.count
+        ? L"Not listed? Move it or press a key to wake it, then click Refresh."
+        : L"Looking\x2026 A mouse or keyboard that's asleep shows up once it wakes. Bluetooth ones need pairing in Windows.");
+    static const int deps[] = { IDC_BAT_LISTLABEL, IDC_BAT_LIST, IDC_BAT_STATUS, IDC_BAT_REFRESH, IDC_BAT_METER,
+                                IDC_BAT_LOWLABEL, IDC_BAT_LOW, IDC_BAT_LOWNOTE };
+    for (int k = 0; k < (int)ARRAYSIZE(deps); k++) EnableWindow(GetDlgItem(pg, deps[k]), on);
+    g_filling = FALSE;
 }
 
-static void mouse_enable(HWND pg)
-{
-    BOOL on = g_set.mouseType != MOUSE_NONE;
-    EnableWindow(GetDlgItem(pg, IDC_MOUSE_LISTLABEL), on);
-    EnableWindow(GetDlgItem(pg, IDC_MOUSE_LIST), on);
-    EnableWindow(GetDlgItem(pg, IDC_MOUSE_STATUS), on);
-    EnableWindow(GetDlgItem(pg, IDC_MOUSE_REFRESH), on && !g_searching);
-    EnableWindow(GetDlgItem(pg, IDC_MOUSE_METER), mouse_chosen(&g_set));
-    EnableWindow(GetDlgItem(pg, IDC_MOUSE_LOWLABEL), on);
-    EnableWindow(GetDlgItem(pg, IDC_MOUSE_LOW), on);
-    EnableWindow(GetDlgItem(pg, IDC_MOUSE_LOWNOTE), on);
-}
-
-static void mouse_search_start(HWND pg)
-{
-    if (g_searching || g_set.mouseType == MOUSE_NONE) return;
-    g_searching = TRUE;
-    SetDlgItemTextW(pg, IDC_MOUSE_STATUS, g_set.mouseType == MOUSE_BLUETOOTH ? L"Looking for Bluetooth devices\x2026"
-                                                                             : L"Looking for Logitech mice\x2026");
-    mouse_enable(pg);
-    mouse_search(g_dlg, g_set.mouseType);
-}
-
-static void mouse_search_done(DeviceList *l, int type)
-{
-    g_searching = FALSE;
-    HWND pg = g_pages[PAGE_MOUSE];
-    if (!pg) return;
-    if (type != g_set.mouseType) { mouse_search_start(pg); return; }   /* the type changed meanwhile */
-    g_devs = *l;
-    g_searchedType = type;
-    mouse_fill_list(pg);
-    if (type == MOUSE_BLUETOOTH)
-        SetDlgItemTextW(pg, IDC_MOUSE_STATUS, g_devs.count
-            ? L"Levels come from Windows, which updates them every few minutes."
-            : L"No Bluetooth device reporting a battery level. Pair it in Windows Settings, then click Refresh.");
-    else
-        SetDlgItemTextW(pg, IDC_MOUSE_STATUS, g_devs.count
-            ? L"Not listed? Move that mouse to wake it, then click Refresh."
-            : L"No Logitech mouse found. Move the mouse to wake it (or plug in its receiver), then click Refresh.");
-    mouse_enable(pg);
-}
-
-static INT_PTR CALLBACK mouse_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
+static INT_PTR CALLBACK devices_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 {
     (void)lp;
     switch (msg) {
-    case WM_INITDIALOG: {
+    case WM_INITDIALOG:
         g_filling = TRUE;
-        HWND cb = GetDlgItem(h, IDC_MOUSE_TYPE);
-        SendMessageW(cb, CB_ADDSTRING, 0, (LPARAM)L"None");
-        SendMessageW(cb, CB_ADDSTRING, 0, (LPARAM)L"Logitech (receiver or cable)");
-        SendMessageW(cb, CB_ADDSTRING, 0, (LPARAM)L"Bluetooth (battery level from Windows)");
-        SendMessageW(cb, CB_SETCURSEL, g_set.mouseType, 0);
-        CheckDlgButton(h, IDC_MOUSE_METER, g_set.showMeter ? BST_CHECKED : BST_UNCHECKED);
-        SendDlgItemMessageW(h, IDC_MOUSE_LOW, EM_LIMITTEXT, 2, 0);
-        SetDlgItemInt(h, IDC_MOUSE_LOW, g_set.lowPercent, FALSE);
-        mouse_fill_list(h);
+        CheckDlgButton(h, IDC_BAT_METER, g_set.showMeter ? BST_CHECKED : BST_UNCHECKED);
+        SendDlgItemMessageW(h, IDC_BAT_LOW, EM_LIMITTEXT, 2, 0);
+        SetDlgItemInt(h, IDC_BAT_LOW, g_set.lowPercent, FALSE);
         g_filling = FALSE;
-        g_pages[PAGE_MOUSE] = h;
-        mouse_enable(h);
-        mouse_search_start(h);
+        g_pages[PAGE_DEVICES] = h;
+        devices_fill(h);
         return TRUE;
-    }
     case WM_COMMAND:
         if (g_filling) break;
         switch (LOWORD(wp)) {
-        case IDC_MOUSE_TYPE:
-            if (HIWORD(wp) == CBN_SELCHANGE) {
-                g_set.mouseType = (int)SendDlgItemMessageW(h, IDC_MOUSE_TYPE, CB_GETCURSEL, 0, 0);
-                save_and_apply(APPLY_MOUSE);
-                if (g_searchedType != g_set.mouseType) {     /* list only that type's devices */
-                    g_devs.count = 0;
-                    mouse_fill_list(h);
-                    SetDlgItemTextW(h, IDC_MOUSE_STATUS, L"");
-                    mouse_search_start(h);
-                }
-                mouse_enable(h);
-            }
+        case IDC_BAT_ON:
+            g_set.batteryOn = IsDlgButtonChecked(h, IDC_BAT_ON) == BST_CHECKED;
+            save_and_apply(APPLY_BATTERY);
+            devices_fill(h);
             return TRUE;
-        case IDC_MOUSE_LIST:
-            if (HIWORD(wp) == LBN_SELCHANGE) {
-                int idx = (int)SendDlgItemMessageW(h, IDC_MOUSE_LIST, LB_GETCURSEL, 0, 0);
-                int i = idx < 0 ? -1 : (int)SendDlgItemMessageW(h, IDC_MOUSE_LIST, LB_GETITEMDATA, idx, 0);
-                if (i >= 0 && i < g_devs.count) {
-                    if (g_set.mouseType == MOUSE_BLUETOOTH) {
-                        wcscpy_s(g_set.deviceId, 200, g_devs.d[i].id);
-                    } else {
-                        g_set.productId = g_devs.d[i].productId;
-                        g_set.deviceIndex = g_devs.d[i].index;
-                    }
-                    wcscpy_s(g_set.deviceName, 64, g_devs.d[i].name);
-                    save_and_apply(APPLY_MOUSE);
-                    mouse_enable(h);
-                }
-            }
+        case IDC_BAT_REFRESH:
+            battery_refresh();
             return TRUE;
-        case IDC_MOUSE_REFRESH:
-            mouse_refresh();
-            mouse_search_start(h);
-            return TRUE;
-        case IDC_MOUSE_METER:
-            g_set.showMeter = IsDlgButtonChecked(h, IDC_MOUSE_METER) == BST_CHECKED;
+        case IDC_BAT_METER:
+            g_set.showMeter = IsDlgButtonChecked(h, IDC_BAT_METER) == BST_CHECKED;
             save_and_apply(0);
             return TRUE;
-        case IDC_MOUSE_LOW: {                                  /* 1-99; anything else shows the level in use again */
+        case IDC_BAT_LOW: {                                    /* 1-99; anything else shows the level in use again */
             BOOL ok;
-            UINT v = GetDlgItemInt(h, IDC_MOUSE_LOW, &ok, FALSE);
+            UINT v = GetDlgItemInt(h, IDC_BAT_LOW, &ok, FALSE);
             if (HIWORD(wp) == EN_CHANGE && ok && v >= 1 && v <= 99 && (int)v != g_set.lowPercent) {
                 g_set.lowPercent = (int)v;
                 save_and_apply(0);                             /* redraws the meter in its new colour */
             } else if (HIWORD(wp) == EN_KILLFOCUS && (!ok || v < 1 || v > 99)) {
                 g_filling = TRUE;
-                SetDlgItemInt(h, IDC_MOUSE_LOW, g_set.lowPercent, FALSE);
+                SetDlgItemInt(h, IDC_BAT_LOW, g_set.lowPercent, FALSE);
                 g_filling = FALSE;
             }
             return TRUE;
@@ -1298,6 +1221,7 @@ static INT_PTR CALLBACK tray_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 void settings_window_refresh(void)
 {
     if (g_pages[PAGE_DOWNLOADS]) dl_fill(g_pages[PAGE_DOWNLOADS]);
+    if (g_pages[PAGE_DEVICES]) devices_fill(g_pages[PAGE_DEVICES]);
 }
 
 /* ---------------------------------------------------------------- the window ---------------------------------- */
@@ -1332,9 +1256,9 @@ static INT_PTR CALLBACK main_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         SendMessageW(h, WM_SETICON, ICON_SMALL, (LPARAM)LoadImageW(g_inst, MAKEINTRESOURCEW(IDI_APP), IMAGE_ICON,
                      GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), 0));
         g_tab = GetDlgItem(h, IDC_TABS);
-        static const wchar_t *names[PAGES] = { L"Mouse", L"Hot Corners", L"Downloads", L"Workspace", L"Tray Icons" };
-        static const int ids[PAGES] = { IDD_PAGE_MOUSE, IDD_PAGE_CORNERS, IDD_PAGE_DOWNLOADS, IDD_PAGE_WORKSPACE, IDD_PAGE_TRAY };
-        static const DLGPROC procs[PAGES] = { mouse_proc, corners_proc, downloads_proc, workspace_proc, tray_proc };
+        static const wchar_t *names[PAGES] = { L"Devices", L"Hot Corners", L"Downloads", L"Workspace", L"Tray Icons" };
+        static const int ids[PAGES] = { IDD_PAGE_DEVICES, IDD_PAGE_CORNERS, IDD_PAGE_DOWNLOADS, IDD_PAGE_WORKSPACE, IDD_PAGE_TRAY };
+        static const DLGPROC procs[PAGES] = { devices_proc, corners_proc, downloads_proc, workspace_proc, tray_proc };
         for (int k = 0; k < PAGES; k++) {
             TCITEMW ti = {0};
             ti.mask = TCIF_TEXT;
@@ -1358,12 +1282,6 @@ static INT_PTR CALLBACK main_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         if (n->idFrom == IDC_TABS && n->code == TCN_SELCHANGE) show_page(TabCtrl_GetCurSel(g_tab));
         return FALSE;
     }
-    case WM_DEVICES: {
-        DeviceList *l = (DeviceList *)lp;
-        mouse_search_done(l, (int)wp);
-        HeapFree(GetProcessHeap(), 0, l);
-        return TRUE;
-    }
     case WM_DISPLAYCHANGE:
         if (g_pages[PAGE_WORKSPACE]) SendMessageW(g_pages[PAGE_WORKSPACE], WM_DISPLAYCHANGE, wp, lp);
         if (g_pages[PAGE_CORNERS]) {
@@ -1384,8 +1302,6 @@ static INT_PTR CALLBACK main_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         if (little) DestroyIcon(little);
         g_dlg = g_tab = NULL;
         for (int k = 0; k < PAGES; k++) g_pages[k] = NULL;
-        g_searching = FALSE;
-        g_searchedType = -1;
         return FALSE;
     }
     }
@@ -1440,9 +1356,15 @@ int settings_window_snapshots(HINSTANCE inst, const wchar_t *dir)
     RECT vs = { GetSystemMetrics(SM_XVIRTUALSCREEN), GetSystemMetrics(SM_YVIRTUALSCREEN), 0, 0 };
     SetWindowPos(h, NULL, vs.left - 3000, vs.top - 3000, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
     ShowWindow(h, SW_SHOWNOACTIVATE);
-    for (int i = 0; i < 300 && g_searching; i++) pump(100);   /* up to 30 s for the mouse search */
+    if (g_set.batteryOn) {                                    /* the devices, as the battery thread would find them */
+        Devices bt;
+        logi_list_devices(&g_devices);
+        bt_list_devices(&bt);
+        for (int i = 0; i < bt.count && g_devices.count < MAX_DEVICES; i++) g_devices.d[g_devices.count++] = bt.d[i];
+        devices_fill(g_pages[PAGE_DEVICES]);
+    }
     pump(300);
-    static const wchar_t *names[PAGES] = { L"settings-mouse", L"settings-hot-corners", L"settings-downloads",
+    static const wchar_t *names[PAGES] = { L"settings-devices", L"settings-hot-corners", L"settings-downloads",
                                            L"settings-workspace", L"settings-tray-icons" };
     for (int k = 0; k < PAGES; k++) {
         TabCtrl_SetCurSel(g_tab, k);

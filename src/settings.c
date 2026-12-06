@@ -20,22 +20,9 @@ static const wchar_t *WHERE_KEYS[] = { L"workspace", L"any", L"monitor" };
 static const wchar_t *ACTION_KEYS[ACTIONS] = { L"lock", L"sleep", L"screens-off", L"show-desktop", L"task-view", L"run" };
 static const wchar_t *ACTION_NAMES[ACTIONS] = { L"Lock the PC", L"Sleep", L"Turn off the screens", L"Show the desktop",
                                                  L"Task View", L"Run a command" };
-static const wchar_t *MOUSE_KEYS[MOUSE_TYPES] = { L"none", L"logitech", L"bluetooth" };
 static const wchar_t *SORT_KEYS[DL_SORTS] = { L"added", L"modified", L"name", L"kind", L"size" };   /* added: date created */
 static const wchar_t *POS_KEYS[POSITIONS] = { L"maximized", L"left", L"right", L"top", L"bottom", L"left-third",
                                               L"middle-third", L"right-third", L"custom" };
-
-BOOL mouse_chosen(const Settings *s)
-{
-    return (s->mouseType == MOUSE_LOGITECH && s->productId) || (s->mouseType == MOUSE_BLUETOOTH && s->deviceId[0]);
-}
-
-/* Worth a warning: a mouse is chosen, it isn't charging, and its last reading (even while it sleeps) is low. */
-BOOL mouse_battery_low(void)
-{
-    const Battery *b = &g_battery;
-    return mouse_chosen(&g_set) && b->ok && !b->charging && b->percent <= g_set.lowPercent;
-}
 
 const wchar_t *corner_label(int c) { return c >= 0 && c < CORNERS ? CORNER_NAMES[c] : L"?"; }
 const wchar_t *action_label(int a) { return a >= 0 && a < ACTIONS ? ACTION_NAMES[a] : L"?"; }
@@ -67,7 +54,6 @@ void rule_defaults(Rule *r)
 void settings_defaults(Settings *s)
 {
     ZeroMemory(s, sizeof *s);
-    s->mouseType = MOUSE_NONE;
     s->showMeter = 1;
     s->lowPercent = 20;
     s->dlAllMonitors = 1;
@@ -107,15 +93,14 @@ void settings_load(Settings *s)
         return;
     }
     wchar_t v[512];
-    get_str(L"Mouse", L"Type", v, 64);
-    s->mouseType = find_key(v, MOUSE_KEYS, MOUSE_TYPES, MOUSE_NONE);
-    get_str(L"Mouse", L"Product", v, 64);
-    s->productId = (WORD)wcstoul(v, NULL, 16);
-    s->deviceIndex = get_int(L"Mouse", L"Index", 1);
-    get_str(L"Mouse", L"Name", s->deviceName, 64);
-    get_str(L"Mouse", L"Device", s->deviceId, 200);
-    s->showMeter = get_int(L"Mouse", L"ShowMeter", 1) != 0;
-    s->lowPercent = get_int(L"Mouse", L"Low", 20);
+    int on = get_int(L"Battery", L"On", -1);
+    if (on < 0) {                                       /* older settings: [Mouse] with one chosen mouse */
+        get_str(L"Mouse", L"Type", v, 64);
+        on = v[0] && _wcsicmp(v, L"none") != 0;
+    }
+    s->batteryOn = on != 0;
+    s->showMeter = get_int(L"Battery", L"ShowMeter", get_int(L"Mouse", L"ShowMeter", 1)) != 0;
+    s->lowPercent = get_int(L"Battery", L"Low", get_int(L"Mouse", L"Low", 20));
     if (s->lowPercent < 1) s->lowPercent = 1;
     if (s->lowPercent > 99) s->lowPercent = 99;
 
@@ -214,8 +199,7 @@ void settings_load(Settings *s)
         get_str(sec, L"MonitorName", r->monitorName, 64);
         get_str(sec, L"Command", r->command, 512);
     }
-    trace("settings: loaded %ls (mouse %ls %04X/%d, %d hot corner rule(s))", g_file, MOUSE_KEYS[s->mouseType],
-          s->productId, s->deviceIndex, s->ruleCount);
+    trace("settings: loaded %ls (battery %s, %d hot corner rule(s))", g_file, s->batteryOn ? "on" : "off", s->ruleCount);
 }
 
 static BOOL put(const wchar_t *sec, const wchar_t *key, const wchar_t *v)
@@ -249,15 +233,10 @@ BOOL settings_save(const Settings *s)
         }
     }
     BOOL ok = TRUE;
-    wchar_t v[16];
-    ok &= put(L"Mouse", L"Type", MOUSE_KEYS[s->mouseType]);
-    swprintf_s(v, 16, L"%04X", s->productId);
-    ok &= put(L"Mouse", L"Product", v);
-    ok &= put_int(L"Mouse", L"Index", s->deviceIndex);
-    ok &= put(L"Mouse", L"Name", s->deviceName);
-    ok &= put(L"Mouse", L"Device", s->deviceId);
-    ok &= put_int(L"Mouse", L"ShowMeter", s->showMeter);
-    ok &= put_int(L"Mouse", L"Low", s->lowPercent);
+    ok &= put_int(L"Battery", L"On", s->batteryOn);
+    ok &= put_int(L"Battery", L"ShowMeter", s->showMeter);
+    ok &= put_int(L"Battery", L"Low", s->lowPercent);
+    WritePrivateProfileStringW(L"Mouse", NULL, NULL, g_file);   /* the old one-chosen-mouse settings */
     ok &= put_int(L"Downloads", L"Button", s->dlButton);
     ok &= put_int(L"Downloads", L"AllMonitors", s->dlAllMonitors);
     ok &= put_int(L"Downloads", L"AllDesktops", s->dlAllDesktops);

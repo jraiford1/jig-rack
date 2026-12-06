@@ -11,19 +11,24 @@ background polling it doesn't need, no services, no drivers.
 
 ## The jigs
 
-### Mouse battery
+### Battery
 
-Shows the battery level of a wireless mouse in the tray:
+Shows the battery levels of your wireless mice and keyboards:
 
-- **Logitech**, without G HUB: a mouse on a Logitech receiver (LIGHTSPEED, Unifying, Bolt) or plugged in by its
-  cable, read directly over HID++.
-- **Bluetooth**: any paired Bluetooth device that reports its battery to Windows (the level Settings → Bluetooth &
-  devices shows).
+- **Logitech**, without G HUB: every mouse, trackpad, trackball, keyboard or number pad on a Logitech receiver
+  (LIGHTSPEED, Unifying, Bolt) or plugged in by its cable, read directly over HID++.
+- **Bluetooth**: every paired Bluetooth mouse or keyboard that reports its battery to Windows (the level Settings →
+  Bluetooth & devices shows). Headphones, phones and the like are left out.
 
-Choose it in **Settings → Mouse**: set **Mouse type**, then pick the mouse from the list of the ones found, with
-their battery level. A Logitech mouse that's asleep doesn't answer, so move it and click **Refresh** if it isn't
-listed. With **Show the mouse battery meter in place of the Jig Rack icon** ticked, the tray icon becomes a
-small mouse above a horizontal battery with the percentage in it:
+Turn it on in **Settings → Devices** with **Show the battery levels of mice and keyboards**. There's nothing to
+pick: every one found counts, and the tab lists them with their levels. A Logitech device that's asleep doesn't
+answer, so it shows up once it wakes (or move it, press a key, and click **Refresh**).
+
+- **The tray icon** shows the device with the lowest level, as a small mouse above a horizontal battery with the
+  percentage in it (with **Show the lowest battery in place of the Jig Rack icon** ticked). When no mouse or
+  keyboard is found, it's the Jig Rack icon.
+- **The tray menu** lists each device with its level at the top; choosing one opens this tab.
+- **Hover** for every device's level.
 
 | Colour | Meaning |
 |---|---|
@@ -31,22 +36,22 @@ small mouse above a horizontal battery with the percentage in it:
 | Red | Low: at or below the **Low battery** level (20% unless you change it) |
 | Yellow | 50% or less |
 | Green | Above 50% |
-| Grey `?` | No reading yet (receiver unplugged, mouse asleep or off) |
 
-Hover for the details (for example "Mouse battery 63% - charging"). With no mouse chosen, or the meter turned off,
-the tray shows the Jig Rack icon instead.
+A device that's asleep keeps its last reading (marked "last reading"): the level doesn't change while it sleeps. One
+that's gone (its receiver unplugged, or the Bluetooth device no longer there) leaves the list.
 
 **Low battery at or below** (on the same tab) sets what "low" means: the meter turns red there, and hot corner
-countdowns can warn you (see below).
+countdowns can warn you when any device is that low (see below).
 
-A monitor thread keeps the chosen mouse's receiver open, so the mouse's own battery events show up at once; a
-backstop check (one 20-byte request and its reply) runs every 5 s. If the receiver is unplugged it retries every
-15 s. With no mouse chosen it does nothing at all. The mouse is remembered by its receiver (USB product ID) and its
-slot on it, so it's found again even while it's asleep.
+One thread does the work while it's on. It keeps every Logitech receiver and cable open, so the devices' own battery
+events, and the receiver's notices of a device connecting or dropping, show up at once; a backstop check (one
+20-byte request and its reply) runs every 5 s per device, every 30 s for one that's asleep. It looks for receivers
+plugged in or out every 15 s. Turned off, it does nothing at all.
 
-For a Bluetooth mouse, Windows does the reading: it keeps each paired device's battery level as a device property
+For Bluetooth, Windows does the reading: it keeps each paired device's battery level as a device property
 (`{104EA319-6EE2-4701-BD47-8DDBF425BBE5} 2`), which Jig Rack reads with the configuration manager once a minute
-(Windows sends no notice when it changes). There's no charging state, so the meter's colour follows the level only.
+(Windows sends no notice when it changes). A device counts as a mouse or keyboard when Windows has one of its parts
+in its Mouse or Keyboard class. There's no charging state, so the meter's colour follows the level only.
 
 ### Hot corners
 
@@ -68,9 +73,9 @@ picks:
 - **Delay**: how long the cursor has to rest there, in seconds (decimals are fine).
 - **Show the countdown**: a white, black-outlined countdown next to the corner, from 0.5 s in. It's a layered,
   click-through window that never takes focus.
-- **Warn if mouse battery is low** (part of the countdown, so only with it on): a red line with the countdown says
-  "Mouse battery 12% — charge it" when the chosen mouse is at or below the Mouse tab's low level and isn't
-  charging (the last reading counts, even while the mouse sleeps). Handy on the corner you use to lock the PC
+- **Warn if a battery is low** (part of the countdown, so only with it on): a red line with the countdown says
+  "Battery 12% — charge it" when a mouse or keyboard is at or below the Devices tab's low level and isn't
+  charging (the last reading counts, even while it sleeps). Handy on the corner you use to lock the PC
   before walking away.
 
 Two rules can share a corner (say, show the desktop after 1 s and lock after 5 s); each fires at its own time.
@@ -244,8 +249,9 @@ the clock if you like. It shows on the main taskbar only, as all tray icons do. 
 
 ## Tray menu and settings
 
-The tray icon is the Jig Rack icon (a workshop pegboard with a wrench and a screwdriver), or the mouse battery
-meter if you've chosen to show it. Right-click it for **Launch workspace** (once there are apps on the Workspace tab), **Rescue off-screen windows**, **Move window to desktop**,
+The tray icon is the Jig Rack icon (a workshop pegboard with a wrench and a screwdriver), or the battery
+meter of the lowest mouse or keyboard if you've turned that on. Right-click it for the battery jig's devices and
+their levels (when it's on), **Launch workspace** (once there are apps on the Workspace tab), **Rescue off-screen windows**, **Move window to desktop**,
 **Eject** (one item per removable drive), **Settings…** and **Exit** (double-clicking the icon opens Settings too).
 
 **Settings** opens a window with a tab for each jig; its bottom-left corner shows the version and the commit it
@@ -285,8 +291,9 @@ one commit raises it, and that commit is tagged `v<release>`. Pull requests leav
 | `src\main.c` | Start-up, the tray icon and menu, the log, the command-line diagnostics |
 | `src\settings.c` | Reading and writing `settings.ini` |
 | `src\settingswnd.c` | The Settings window |
-| `src\mouse.c` | The mouse battery jig (HID++, and the monitor thread) |
-| `src\bluetooth.c` | Bluetooth battery levels from Windows |
+| `src\mouse.c` | The battery jig's thread, and Logitech HID++ |
+| `src\bluetooth.c` | Bluetooth mice and keyboards' battery levels from Windows |
+| `src\battery.c` | The battery jig's tray side: the lowest device, the menu lines, the tooltip, the warning |
 | `src\hotcorner.c` | The hot corner jig, its countdown and its self-test |
 | `src\media.c` | The eject media jig |
 | `src\downloads.c` | The Downloads jig: the taskbar buttons, the panel and the right-click menu |
@@ -318,7 +325,7 @@ ran) `HKCU\Software\JigRack`.
 | `JigRack.exe --preview <folder>` | Writes the tray icons and the countdown overlay (with and without the battery warning) as PNGs and exits. |
 | `JigRack.exe --demo-countdown` | Shows the countdown at the first rule's corner, without any action. |
 | `JigRack.exe --snap-settings <folder>` | Opens the Settings window off-screen and saves each tab as a PNG. |
-| `JigRack.exe --devices <log file>` | Lists the Logitech mice (receiver, slot, name, type, battery) and the Bluetooth devices reporting a battery level, in the log. |
+| `JigRack.exe --devices <log file>` | Lists the Logitech mice and keyboards (receiver, slot, name, type, battery) and the Bluetooth mice and keyboards reporting a battery level, in the log. |
 | `JigRack.exe --media <log file>` | Lists the drives the tray menu would offer to eject, in the log. Never ejects. |
 | `JigRack.exe --tray <log file>` | Lists the tray icon records the Tray icons jig would change, in the log. Changes nothing. |
 | `JigRack.exe --desktops <log file>` | Lists the virtual desktops and the active window's desktop and all-desktops state, in the log. Moves nothing. |
