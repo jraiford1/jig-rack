@@ -695,10 +695,10 @@ static void test_low_battery(void)
     EXPECT(!wcscmp(lbl, L"Keys && Co\t12% charging"), "battery menu: charging");
     k->b.charging = 0;
     battery_tooltip(&g_devices, lbl, 128);
-    EXPECT(!wcscmp(lbl, L"Jig Rack\nG502 X LIGHTSPEED 21%\nKeys & Co 12%"), "battery tooltip: a line per device");
+    EXPECT(!wcscmp(lbl, L"G502 X LIGHTSPEED 21%\nKeys & Co 12%"), "battery tooltip: a line per device");
     Devices none = { 0 };
     battery_tooltip(&none, lbl, 128);
-    EXPECT(battery_lowest(&none) == -1 && !wcscmp(lbl, L"Jig Rack\nNo mouse or keyboard found"),
+    EXPECT(battery_lowest(&none) == -1 && !wcscmp(lbl, L"No mouse or keyboard found"),
            "battery: no device: no meter (the Jig Rack icon) and the tooltip says so");
     m->b.percent = 15;
     k->b.percent = 70;

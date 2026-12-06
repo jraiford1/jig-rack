@@ -48,15 +48,15 @@ void battery_label(const DeviceStatus *d, wchar_t *out, int cch)
     wcscat_s(out, cch, level);
 }
 
-/* "Jig Rack" and a line per device, cut to fit the tray's 128 characters. */
+/* A line per device, cut to fit the tray's 128 characters (no "Jig Rack" heading: the levels are what you hover for). */
 void battery_tooltip(const Devices *d, wchar_t *out, int cch)
 {
-    wcscpy_s(out, cch, APP_NAME);
-    if (!d->count) { wcsncat_s(out, cch, L"\nNo mouse or keyboard found", _TRUNCATE); return; }
+    out[0] = 0;
+    if (!d->count) { wcsncpy_s(out, cch, L"No mouse or keyboard found", _TRUNCATE); return; }
     for (int i = 0; i < d->count; i++) {
         wchar_t level[48], line[96];
         level_text(&d->d[i].b, level, ARRAYSIZE(level));
-        swprintf_s(line, ARRAYSIZE(line), L"\n%.30s %s", d->d[i].name, level);
+        swprintf_s(line, ARRAYSIZE(line), L"%s%.30s %s", i ? L"\n" : L"", d->d[i].name, level);
         if (wcslen(out) + wcslen(line) >= (size_t)cch) break;
         wcscat_s(out, cch, line);
     }

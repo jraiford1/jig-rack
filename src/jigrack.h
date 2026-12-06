@@ -135,7 +135,7 @@ extern Devices g_devices;                       /* main.c: what the battery thre
 int  battery_lowest(const Devices *d);          /* the device with the lowest reading, or -1 */
 int  battery_low(const Devices *d);             /* the lowest level worth a warning (on, not charging, <= low), or -1 */
 void battery_label(const DeviceStatus *d, wchar_t *out, int cch);   /* the menu item: name, a tab, the level */
-void battery_tooltip(const Devices *d, wchar_t *out, int cch);      /* "Jig Rack", then a line per device */
+void battery_tooltip(const Devices *d, wchar_t *out, int cch);      /* a line per device */
 void battery_start(HWND notify);                /* start the battery thread; results arrive as WM_RESULT */
 void battery_apply(void);                       /* g_set.batteryOn changed */
 void battery_refresh(void);                     /* look for devices and read them now */
