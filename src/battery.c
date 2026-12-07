@@ -3,12 +3,13 @@
  * Copyright (C) 2026 Jon Raiford. GPL-3.0-or-later; see LICENSE. */
 #include "jigrack.h"
 
-/* The meter shows the device with the lowest level (asleep ones count: the level doesn't change while they sleep). */
+/* The meter shows the connected device with the lowest level. One that's not connected (asleep, off, out of range)
+   doesn't count, so with none connected the tray shows the Jig Rack icon. */
 int battery_lowest(const Devices *d)
 {
     int best = -1;
     for (int i = 0; i < d->count; i++)
-        if (d->d[i].b.ok && (best < 0 || d->d[i].b.percent < d->d[best].b.percent)) best = i;
+        if (d->d[i].b.ok && !d->d[i].b.stale && (best < 0 || d->d[i].b.percent < d->d[best].b.percent)) best = i;
     return best;
 }
 
@@ -25,12 +26,12 @@ int battery_low(const Devices *d)
     return low;
 }
 
-/* The level as words: "79%", "~40%", "79% charging", "40% (last reading)". */
+/* The level as words: "79%", "~40%", "79% charging", "not connected (40% last)". */
 static void level_text(const Battery *b, wchar_t *out, int cch)
 {
     if (!b->ok) { wcscpy_s(out, cch, L"no reading"); return; }
-    swprintf_s(out, cch, L"%s%d%%%s%s", b->approx ? L"~" : L"", b->percent,
-               b->charging && !b->stale ? L" charging" : L"", b->stale ? L" (last reading)" : L"");
+    if (b->stale) { swprintf_s(out, cch, L"not connected (%s%d%% last)", b->approx ? L"~" : L"", b->percent); return; }
+    swprintf_s(out, cch, L"%s%d%%%s", b->approx ? L"~" : L"", b->percent, b->charging ? L" charging" : L"");
 }
 
 /* A menu line: the name (with & doubled, so it isn't taken as a shortcut), a tab, then the level (right-aligned). */

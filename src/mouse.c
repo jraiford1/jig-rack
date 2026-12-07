@@ -11,9 +11,9 @@
  * backstop, every 30 s for one that's asleep. The channels are looked for again every 15 s, a receiver plugged in
  * is searched slot by slot, and a slot that announces a device connecting is searched then.
  * Bluetooth: Windows gives no change notification for the level, so it's reread once a minute.
- * A device that's asleep keeps its last reading (the level doesn't change while it sleeps); one that's gone (its
- * receiver unplugged, the Bluetooth device no longer there) leaves the list. With none, the tray shows Jig Rack's
- * own icon.
+ * A device that's not connected (asleep, off) stays listed with its last reading but doesn't count for the meter;
+ * one that's gone (its receiver unplugged, the Bluetooth device no longer there) leaves the list. With none
+ * connected, the tray shows Jig Rack's own icon.
  */
 #include "jigrack.h"
 #include <setupapi.h>
@@ -311,12 +311,12 @@ static void drop_dev(int i)
     g_dev[i] = g_dev[--g_ndev];
 }
 
-/* Not answering: keep showing the last reading (the level doesn't change while it sleeps). */
+/* Not answering (asleep, off, out of range): not connected; its last reading is kept for the menu. */
 static void asleep(Dev *d)
 {
-    if (!d->s.b.stale) trace("battery: %ls asleep or off", d->s.name);
+    if (!d->s.b.stale) trace("battery: %ls not connected", d->s.name);
     d->s.b.stale = d->s.b.ok;
-    wcscpy_s(d->s.b.state, 32, L"asleep or off");
+    wcscpy_s(d->s.b.state, 32, L"not connected");
 }
 
 static void on_report(const BYTE *r)
