@@ -10,7 +10,8 @@
  * waits on a pending read per channel. A check (one 20-byte request and reply) runs every 5 s per device as a
  * backstop, every 30 s for one that's asleep. The channels are looked for again every 15 s (2 s after one drops
  * out), a receiver plugged in is searched slot by slot, a slot that announces a device connecting is searched then,
- * and every 3 minutes every slot without a device is searched again (one asleep when searched is found later).
+ * and every 3 minutes every slot without a device is searched again (one asleep when searched is found later;
+ * sooner while a receiver has nothing found on it: after 30 s, 1, 2, then every 3 minutes).
  * Bluetooth: Windows gives no change notification for the level, so it's reread once a minute.
  * A device that's not connected (asleep, off, its receiver dropped out) stays listed with its last reading but
  * doesn't count for the meter; after 10 minutes of that it leaves the list, until a scan finds it answering again.
@@ -28,6 +29,7 @@
 #define ASLEEP_MS   30000       /* check of a device that didn't answer last time */
 #define CHANNELS_MS 15000       /* look for receivers and cables plugged in or out */
 #define SCAN_MS     180000      /* search every slot without a device: one missed (asleep when searched) is found */
+#define EMPTY_FIRST_MS 30000    /* ...sooner while a receiver has nothing found: 30 s, then doubling up to SCAN_MS */
 #define DROP_MS     600000      /* not connected this long: off the list (a scan finds it again once it answers) */
 #define BT_POLL_MS  60000       /* Bluetooth: Windows gives no change notification; the level moves slowly */
 #define SW_MONITOR  0x0A        /* HID++ software IDs: who sent a request */
@@ -369,13 +371,17 @@ static void close_all(void)
 /* Search the slots marked in a channel's look[]. */
 static void search_chan(int c)
 {
+    int searched = 0, found = 0;
+    ULONGLONG t0 = GetTickCount64();
     for (int k = 0; k < (int)sizeof SLOTS; k++) {
         if (!g_ch[c].look[k]) continue;
         g_ch[c].look[k] = 0;
         if (dev_at(c, SLOTS[k]) || g_ndev >= MAX_DEVICES) continue;
         Probe p;
         g_chanNow = c;
+        searched++;
         if (probe_slot(g_ch[c].h, SW_MONITOR, SLOTS[k], g_ch[c].pid, g_ch[c].product, &p, on_report)) {
+            found++;
             Dev *d = &g_dev[g_ndev++];
             ZeroMemory(d, sizeof *d);
             d->chan = c;
@@ -388,6 +394,20 @@ static void search_chan(int c)
         }
         g_chanNow = -1;
     }
+    if (searched)
+        trace("battery: searched %d slot(s) on %ls (%04X) in %llu ms: %d found", searched, g_ch[c].product, g_ch[c].pid,
+              GetTickCount64() - t0, found);
+}
+
+/* A receiver or cable with nothing found on it yet (asleep, or it didn't answer the first time). */
+static BOOL any_empty_chan(void)
+{
+    for (int c = 0; c < g_nch; c++) {
+        BOOL any = FALSE;
+        for (int i = 0; i < g_ndev; i++) if (g_dev[i].chan == c) any = TRUE;
+        if (!any) return TRUE;
+    }
+    return FALSE;
 }
 
 /* Receivers and cables: open the new ones (and search all their slots), close the ones gone. With `all`, search
@@ -497,6 +517,7 @@ static DWORD WINAPI battery_thread(LPVOID unused)
 {
     (void)unused;
     ULONGLONG chansAt = 0, btAt = 0, scanAt = 0;
+    ULONGLONG emptyWait = EMPTY_FIRST_MS;               /* the next search of a receiver with nothing found: 30 s, 1, 2, 3 min */
     BOOL wasOn = FALSE;
     for (;;) {
         BOOL on = g_on != 0, force = InterlockedExchange(&g_force, 0) != 0;
@@ -512,8 +533,20 @@ static DWORD WINAPI battery_thread(LPVOID unused)
         wasOn = TRUE;
         ULONGLONG now = GetTickCount64();
         BOOL scan = force || now >= scanAt;                           /* every slot without a device, now and then */
-        if (scan || now >= chansAt) { sync_channels(scan); chansAt = GetTickCount64() + CHANNELS_MS; }
-        if (scan) scanAt = GetTickCount64() + SCAN_MS;
+        if (force) emptyWait = EMPTY_FIRST_MS;
+        if (scan || now >= chansAt) {
+            sync_channels(scan);
+            chansAt = GetTickCount64() + CHANNELS_MS;
+            if (any_empty_chan()) {                                   /* nothing found on a receiver: try again soon */
+                if (scan || GetTickCount64() + emptyWait < scanAt) {
+                    scanAt = GetTickCount64() + emptyWait;
+                    if (scan) emptyWait = emptyWait * 2 < SCAN_MS ? emptyWait * 2 : SCAN_MS;
+                }
+            } else {
+                if (scan) scanAt = GetTickCount64() + SCAN_MS;
+                emptyWait = EMPTY_FIRST_MS;
+            }
+        }
         if (force || now >= btAt) { sync_bluetooth(); btAt = GetTickCount64() + BT_POLL_MS; }
         for (int c = 0; c < g_nch; c++) search_chan(c);                   /* slots where a device just connected */
         for (int i = 0; i < g_ndev; i++)
