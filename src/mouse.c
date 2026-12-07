@@ -273,10 +273,15 @@ typedef struct {
     BYTE look[8];               /* slots (index into SLOTS) to search: plugged in, or a device connected there */
 } Chan;
 
+#define CHAN_BT       (-1)      /* Dev.chan of a Bluetooth device */
+#define CHAN_DETACHED (-2)      /* of a Logitech device whose receiver (or cable) dropped out: kept for GONE_MS */
+#define GONE_MS       60000
+
 typedef struct {
-    int chan;                   /* index into g_ch; -1 for Bluetooth */
+    int chan;                   /* index into g_ch, CHAN_BT or CHAN_DETACHED */
+    WORD pid;                   /* Logitech: its receiver's (or cable's) USB product ID, to find it again */
     BYTE slot, featIdx, featKind;
-    ULONGLONG checkAt;
+    ULONGLONG checkAt;          /* Logitech: the next check; detached: when it's taken as gone */
     DeviceStatus s;
 } Dev;
 
@@ -334,9 +339,16 @@ static void on_report(const BYTE *r)
     }
 }
 
+/* A receiver or cable that dropped out (unplugged, or a USB hiccup, as after sleep): its devices are kept as not
+   connected for GONE_MS, and picked up again if it comes back (sync_channels), without searching for them. */
 static void close_chan(int c)
 {
-    for (int i = g_ndev - 1; i >= 0; i--) if (g_dev[i].chan == c) drop_dev(i);
+    for (int i = 0; i < g_ndev; i++)
+        if (g_dev[i].chan == c) {
+            asleep(&g_dev[i]);
+            g_dev[i].chan = CHAN_DETACHED;
+            g_dev[i].checkAt = GetTickCount64() + GONE_MS;
+        }
     for (int i = 0; i < g_ndev; i++) if (g_dev[i].chan == g_nch - 1) g_dev[i].chan = c;   /* the last moves to c */
     trace("battery: %ls (%04X) unplugged", g_ch[c].product, g_ch[c].pid);
     CloseHandle(g_ch[c].h);
@@ -363,6 +375,7 @@ static void search_chan(int c)
             Dev *d = &g_dev[g_ndev++];
             ZeroMemory(d, sizeof *d);
             d->chan = c;
+            d->pid = g_ch[c].pid;
             d->slot = SLOTS[k];
             d->featIdx = p.featIdx;
             d->featKind = p.featKind;
@@ -400,6 +413,14 @@ static void sync_channels(BOOL all)
         if (!c->product[0]) wcscpy_s(c->product, 64, L"receiver");
         memset(c->look, 1, sizeof SLOTS);
         trace("battery: %ls (%04X) opened", c->product, c->pid);
+        for (int k = 0; k < g_ndev; k++) {               /* back after dropping out: its devices are still known */
+            Dev *d = &g_dev[k];
+            if (d->chan != CHAN_DETACHED || d->pid != c->pid) continue;
+            d->chan = g_nch - 1;
+            d->checkAt = 0;                              /* read it now */
+            if (slot_number(d->slot) >= 0) c->look[slot_number(d->slot)] = 0;
+            trace("battery: %ls back on its receiver", d->s.name);
+        }
     }
     if (all) for (int c = 0; c < g_nch; c++) memset(g_ch[c].look, 1, sizeof SLOTS);
     for (int c = 0; c < g_nch; c++) search_chan(c);
@@ -411,18 +432,18 @@ static void sync_bluetooth(void)
     Devices bt;
     bt_list_devices(&bt);
     for (int i = g_ndev - 1; i >= 0; i--) {
-        if (g_dev[i].chan >= 0) continue;
+        if (g_dev[i].chan != CHAN_BT) continue;
         BOOL there = FALSE;
         for (int k = 0; k < bt.count; k++) if (!wcscmp(bt.d[k].key, g_dev[i].s.key)) there = TRUE;
         if (!there) drop_dev(i);
     }
     for (int k = 0; k < bt.count; k++) {
         Dev *d = NULL;
-        for (int i = 0; i < g_ndev; i++) if (g_dev[i].chan < 0 && !wcscmp(g_dev[i].s.key, bt.d[k].key)) d = &g_dev[i];
+        for (int i = 0; i < g_ndev; i++) if (g_dev[i].chan == CHAN_BT && !wcscmp(g_dev[i].s.key, bt.d[k].key)) d = &g_dev[i];
         if (!d && g_ndev < MAX_DEVICES) {
             d = &g_dev[g_ndev++];
             ZeroMemory(d, sizeof *d);
-            d->chan = -1;
+            d->chan = CHAN_BT;
             trace("battery: Bluetooth \"%ls\" %d%%", bt.d[k].name, bt.d[k].b.percent);
         }
         if (d) d->s = bt.d[k];
@@ -490,11 +511,13 @@ static DWORD WINAPI battery_thread(LPVOID unused)
         for (int c = 0; c < g_nch; c++) search_chan(c);                   /* slots where a device just connected */
         for (int i = 0; i < g_ndev; i++)
             if (g_dev[i].chan >= 0 && GetTickCount64() >= g_dev[i].checkAt) check(&g_dev[i]);
+        for (int i = g_ndev - 1; i >= 0; i--)                              /* its receiver didn't come back */
+            if (g_dev[i].chan == CHAN_DETACHED && GetTickCount64() >= g_dev[i].checkAt) drop_dev(i);
         publish();
 
         /* Idle: one pending read per channel; wake for a report, a switch or Refresh, or the next thing due. */
         ULONGLONG next = chansAt < btAt ? chansAt : btAt;
-        for (int i = 0; i < g_ndev; i++) if (g_dev[i].chan >= 0 && g_dev[i].checkAt < next) next = g_dev[i].checkAt;
+        for (int i = 0; i < g_ndev; i++) if (g_dev[i].chan != CHAN_BT && g_dev[i].checkAt < next) next = g_dev[i].checkAt;
         HANDLE ws[MAX_CHANS + 1];
         int nw = 0;
         for (int c = 0; c < g_nch; c++) {
@@ -512,12 +535,13 @@ static DWORD WINAPI battery_thread(LPVOID unused)
         for (int c = g_nch - 1; c >= 0; c--) {           /* finish every read: take what arrived, cancel the rest */
             Chan *ch = &g_ch[c];
             DWORD n = 0;
-            if (!ch->reading) { close_chan(c); continue; }
+            if (!ch->reading) { close_chan(c); chansAt = GetTickCount64() + 2000; continue; }
             if (WaitForSingleObject(ch->ev, 0) != WAIT_OBJECT_0) CancelIo(ch->h);
             if (GetOverlappedResult(ch->h, &ch->ov, &n, TRUE)) {
                 if (n >= 4) { g_chanNow = c; on_report(ch->buf); g_chanNow = -1; }
             } else if (GetLastError() != ERROR_OPERATION_ABORTED) {
-                close_chan(c);                            /* unplugged */
+                close_chan(c);                            /* unplugged, or a USB hiccup: look again soon */
+                chansAt = GetTickCount64() + 2000;
             }
         }
     }
