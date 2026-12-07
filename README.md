@@ -48,7 +48,8 @@ countdowns can warn you when any device is that low (see below).
 One thread does the work while it's on. It keeps every Logitech receiver and cable open, so the devices' own battery
 events, and the receiver's notices of a device connecting or dropping, show up at once; a backstop check (one
 20-byte request and its reply) runs every 5 s per device, every 30 s for one that's asleep. It looks for receivers
-plugged in or out every 15 s, and searches every slot without a device every 3 minutes, and again 3 s after you
+plugged in or out every 15 s, and searches every slot without a device every 3 minutes (sooner while a receiver has nothing found on it: after
+30 s, 1 and 2 minutes), and again 3 s after you
 unlock the PC, it wakes from sleep, or a USB input device (a receiver, mouse or keyboard) arrives or leaves. Turned
 off, it does nothing at all.
 
