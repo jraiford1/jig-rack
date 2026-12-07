@@ -673,7 +673,11 @@ static void test_low_battery(void)
     EXPECT(battery_lowest(&g_devices) == 1 && battery_low(&g_devices) == -1, "low battery: the lowest is charging: shown, but no warning");
     k->b.charging = 0;
     k->b.stale = 1;
-    EXPECT(battery_low(&g_devices) == 12, "low battery: 12%, keyboard asleep (last reading): low");
+    EXPECT(battery_low(&g_devices) == 12, "low battery: 12%, keyboard not connected (last reading): still a warning");
+    EXPECT(battery_lowest(&g_devices) == 0, "battery meter: the keyboard not connected doesn't count; the mouse (21%) shows");
+    m->b.stale = 1;
+    EXPECT(battery_lowest(&g_devices) == -1, "battery meter: nothing connected: the Jig Rack icon");
+    m->b.stale = 0;
     k->b.ok = 0;
     EXPECT(battery_lowest(&g_devices) == 0 && battery_low(&g_devices) == -1, "low battery: a device with no reading counts for nothing");
     g_set.batteryOn = 0;
@@ -687,7 +691,7 @@ static void test_low_battery(void)
     k->b.stale = 1;
     k->b.approx = 1;
     battery_label(k, lbl, ARRAYSIZE(lbl));
-    EXPECT(!wcscmp(lbl, L"Keys && Co\t~12% (last reading)"), "battery menu: an estimate from an asleep device");
+    EXPECT(!wcscmp(lbl, L"Keys && Co\tnot connected (~12% last)"), "battery menu: a device not connected, with its last estimate");
     k->b.stale = 0;
     k->b.approx = 0;
     k->b.charging = 1;

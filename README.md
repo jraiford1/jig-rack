@@ -24,9 +24,9 @@ Turn it on in **Settings → Devices** with **Show the battery levels of mice an
 pick: every one found counts, and the tab lists them with their levels. A Logitech device that's asleep doesn't
 answer, so it shows up once it wakes (or move it, press a key, and click **Refresh**).
 
-- **The tray icon** shows the device with the lowest level, as a small mouse above a horizontal battery with the
-  percentage in it (with **Show the lowest battery in place of the Jig Rack icon** ticked). When no mouse or
-  keyboard is found, it's the Jig Rack icon.
+- **The tray icon** shows the connected device with the lowest level, as a small mouse above a horizontal battery
+  with the percentage in it (with **Show the lowest battery in place of the Jig Rack icon** ticked). When no mouse
+  or keyboard is connected, it's the Jig Rack icon.
 - **The tray menu** lists each device with its level at the top; choosing one opens this tab.
 - **Hover** for every device's level.
 
@@ -37,8 +37,9 @@ answer, so it shows up once it wakes (or move it, press a key, and click **Refre
 | Yellow | 50% or less |
 | Green | Above 50% |
 
-A device that's asleep keeps its last reading (marked "last reading"): the level doesn't change while it sleeps. One
-that's gone (its receiver unplugged, or the Bluetooth device no longer there) leaves the list.
+A device that disconnects (turned off, asleep, out of range) stays in the menu and the tooltip as "not connected",
+with its last level, but no longer counts for the tray icon. One that's gone (its receiver unplugged, or the
+Bluetooth device no longer there) leaves the list.
 
 **Low battery at or below** (on the same tab) sets what "low" means: the meter turns red there, and hot corner
 countdowns can warn you when any device is that low (see below).
