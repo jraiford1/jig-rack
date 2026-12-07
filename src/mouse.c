@@ -8,12 +8,13 @@
  * Logitech: UNIFIED_BATTERY (0x1004), falling back to BATTERY_STATUS (0x1000) and BATTERY_VOLTAGE (0x1001). A device
  * announces battery changes itself, and the receiver announces a device connecting or dropping, so the thread mostly
  * waits on a pending read per channel. A check (one 20-byte request and reply) runs every 5 s per device as a
- * backstop, every 30 s for one that's asleep. The channels are looked for again every 15 s, a receiver plugged in
- * is searched slot by slot, and a slot that announces a device connecting is searched then.
+ * backstop, every 30 s for one that's asleep. The channels are looked for again every 15 s (2 s after one drops
+ * out), a receiver plugged in is searched slot by slot, a slot that announces a device connecting is searched then,
+ * and every 3 minutes every slot without a device is searched again (one asleep when searched is found later).
  * Bluetooth: Windows gives no change notification for the level, so it's reread once a minute.
- * A device that's not connected (asleep, off) stays listed with its last reading but doesn't count for the meter;
- * one that's gone (its receiver unplugged, the Bluetooth device no longer there) leaves the list. With none
- * connected, the tray shows Jig Rack's own icon.
+ * A device that's not connected (asleep, off, its receiver dropped out) stays listed with its last reading but
+ * doesn't count for the meter; after 10 minutes of that it leaves the list, until a scan finds it answering again.
+ * A Bluetooth device leaves when Windows no longer lists it. With none connected, the tray shows Jig Rack's icon.
  */
 #include "jigrack.h"
 #include <setupapi.h>
@@ -26,6 +27,8 @@
 #define CHECK_MS    5000        /* backstop check; changes normally arrive as events */
 #define ASLEEP_MS   30000       /* check of a device that didn't answer last time */
 #define CHANNELS_MS 15000       /* look for receivers and cables plugged in or out */
+#define SCAN_MS     180000      /* search every slot without a device: one missed (asleep when searched) is found */
+#define DROP_MS     600000      /* not connected this long: off the list (a scan finds it again once it answers) */
 #define BT_POLL_MS  60000       /* Bluetooth: Windows gives no change notification; the level moves slowly */
 #define SW_MONITOR  0x0A        /* HID++ software IDs: who sent a request */
 #define SW_SEARCH   0x0B
@@ -273,10 +276,15 @@ typedef struct {
     BYTE look[8];               /* slots (index into SLOTS) to search: plugged in, or a device connected there */
 } Chan;
 
+#define CHAN_BT       (-1)      /* Dev.chan of a Bluetooth device */
+#define CHAN_DETACHED (-2)      /* of a Logitech device whose receiver (or cable) dropped out */
+
 typedef struct {
-    int chan;                   /* index into g_ch; -1 for Bluetooth */
+    int chan;                   /* index into g_ch, CHAN_BT or CHAN_DETACHED */
+    WORD pid;                   /* Logitech: its receiver's (or cable's) USB product ID, to find it again */
     BYTE slot, featIdx, featKind;
-    ULONGLONG checkAt;
+    ULONGLONG checkAt;          /* Logitech: the next check */
+    ULONGLONG lostAt;           /* when it stopped answering (0: connected); off the list DROP_MS later */
     DeviceStatus s;
 } Dev;
 
@@ -315,6 +323,7 @@ static void drop_dev(int i)
 static void asleep(Dev *d)
 {
     if (!d->s.b.stale) trace("battery: %ls not connected", d->s.name);
+    if (!d->lostAt) d->lostAt = GetTickCount64();
     d->s.b.stale = d->s.b.ok;
     wcscpy_s(d->s.b.state, 32, L"not connected");
 }
@@ -326,6 +335,7 @@ static void on_report(const BYTE *r)
     if (d && d->featKind && r[0] == 0x11 && r[2] == d->featIdx && (r[3] & 0x0F) == 0) {
         parse(d->featKind, r, &d->s.b);                  /* the device announced a battery change */
         d->checkAt = GetTickCount64() + CHECK_MS;
+        d->lostAt = 0;
     } else if (r[0] == 0x10 && r[2] == 0x41) {            /* the receiver: a device connected or dropped */
         BOOL up = !(r[4] & 0x40);
         if (d && up) d->checkAt = GetTickCount64() + 1000;   /* read it once it has settled */
@@ -334,9 +344,15 @@ static void on_report(const BYTE *r)
     }
 }
 
+/* A receiver or cable that dropped out (unplugged, or a USB hiccup, as after sleep): its devices are kept as not
+   connected (and leave the list DROP_MS later), and are picked up again if it comes back (sync_channels). */
 static void close_chan(int c)
 {
-    for (int i = g_ndev - 1; i >= 0; i--) if (g_dev[i].chan == c) drop_dev(i);
+    for (int i = 0; i < g_ndev; i++)
+        if (g_dev[i].chan == c) {
+            asleep(&g_dev[i]);
+            g_dev[i].chan = CHAN_DETACHED;
+        }
     for (int i = 0; i < g_ndev; i++) if (g_dev[i].chan == g_nch - 1) g_dev[i].chan = c;   /* the last moves to c */
     trace("battery: %ls (%04X) unplugged", g_ch[c].product, g_ch[c].pid);
     CloseHandle(g_ch[c].h);
@@ -363,6 +379,7 @@ static void search_chan(int c)
             Dev *d = &g_dev[g_ndev++];
             ZeroMemory(d, sizeof *d);
             d->chan = c;
+            d->pid = g_ch[c].pid;
             d->slot = SLOTS[k];
             d->featIdx = p.featIdx;
             d->featKind = p.featKind;
@@ -400,6 +417,14 @@ static void sync_channels(BOOL all)
         if (!c->product[0]) wcscpy_s(c->product, 64, L"receiver");
         memset(c->look, 1, sizeof SLOTS);
         trace("battery: %ls (%04X) opened", c->product, c->pid);
+        for (int k = 0; k < g_ndev; k++) {               /* back after dropping out: its devices are still known */
+            Dev *d = &g_dev[k];
+            if (d->chan != CHAN_DETACHED || d->pid != c->pid) continue;
+            d->chan = g_nch - 1;
+            d->checkAt = 0;                              /* read it now */
+            if (slot_number(d->slot) >= 0) c->look[slot_number(d->slot)] = 0;
+            trace("battery: %ls back on its receiver", d->s.name);
+        }
     }
     if (all) for (int c = 0; c < g_nch; c++) memset(g_ch[c].look, 1, sizeof SLOTS);
     for (int c = 0; c < g_nch; c++) search_chan(c);
@@ -411,18 +436,18 @@ static void sync_bluetooth(void)
     Devices bt;
     bt_list_devices(&bt);
     for (int i = g_ndev - 1; i >= 0; i--) {
-        if (g_dev[i].chan >= 0) continue;
+        if (g_dev[i].chan != CHAN_BT) continue;
         BOOL there = FALSE;
         for (int k = 0; k < bt.count; k++) if (!wcscmp(bt.d[k].key, g_dev[i].s.key)) there = TRUE;
         if (!there) drop_dev(i);
     }
     for (int k = 0; k < bt.count; k++) {
         Dev *d = NULL;
-        for (int i = 0; i < g_ndev; i++) if (g_dev[i].chan < 0 && !wcscmp(g_dev[i].s.key, bt.d[k].key)) d = &g_dev[i];
+        for (int i = 0; i < g_ndev; i++) if (g_dev[i].chan == CHAN_BT && !wcscmp(g_dev[i].s.key, bt.d[k].key)) d = &g_dev[i];
         if (!d && g_ndev < MAX_DEVICES) {
             d = &g_dev[g_ndev++];
             ZeroMemory(d, sizeof *d);
-            d->chan = -1;
+            d->chan = CHAN_BT;
             trace("battery: Bluetooth \"%ls\" %d%%", bt.d[k].name, bt.d[k].b.percent);
         }
         if (d) d->s = bt.d[k];
@@ -441,6 +466,7 @@ static void check(Dev *d)
         if (d->s.b.stale) trace("battery: %ls answering again", d->s.name);
         parse(d->featKind, r, &d->s.b);
         d->checkAt = GetTickCount64() + CHECK_MS;
+        d->lostAt = 0;
     } else {
         asleep(d);
         d->checkAt = GetTickCount64() + ASLEEP_MS;
@@ -470,7 +496,7 @@ static void publish(void)
 static DWORD WINAPI battery_thread(LPVOID unused)
 {
     (void)unused;
-    ULONGLONG chansAt = 0, btAt = 0;
+    ULONGLONG chansAt = 0, btAt = 0, scanAt = 0;
     BOOL wasOn = FALSE;
     for (;;) {
         BOOL on = g_on != 0, force = InterlockedExchange(&g_force, 0) != 0;
@@ -485,16 +511,24 @@ static DWORD WINAPI battery_thread(LPVOID unused)
         if (!wasOn) { trace("battery: on"); force = TRUE; }
         wasOn = TRUE;
         ULONGLONG now = GetTickCount64();
-        if (force || now >= chansAt) { sync_channels(force); chansAt = GetTickCount64() + CHANNELS_MS; }
+        BOOL scan = force || now >= scanAt;                           /* every slot without a device, now and then */
+        if (scan || now >= chansAt) { sync_channels(scan); chansAt = GetTickCount64() + CHANNELS_MS; }
+        if (scan) scanAt = GetTickCount64() + SCAN_MS;
         if (force || now >= btAt) { sync_bluetooth(); btAt = GetTickCount64() + BT_POLL_MS; }
         for (int c = 0; c < g_nch; c++) search_chan(c);                   /* slots where a device just connected */
         for (int i = 0; i < g_ndev; i++)
             if (g_dev[i].chan >= 0 && GetTickCount64() >= g_dev[i].checkAt) check(&g_dev[i]);
+        for (int i = g_ndev - 1; i >= 0; i--)                              /* not connected for a while: off the list */
+            if (g_dev[i].chan != CHAN_BT && g_dev[i].lostAt && GetTickCount64() - g_dev[i].lostAt >= DROP_MS) drop_dev(i);
         publish();
 
         /* Idle: one pending read per channel; wake for a report, a switch or Refresh, or the next thing due. */
         ULONGLONG next = chansAt < btAt ? chansAt : btAt;
-        for (int i = 0; i < g_ndev; i++) if (g_dev[i].chan >= 0 && g_dev[i].checkAt < next) next = g_dev[i].checkAt;
+        if (scanAt < next) next = scanAt;
+        for (int i = 0; i < g_ndev; i++) {
+            if (g_dev[i].chan >= 0 && g_dev[i].checkAt < next) next = g_dev[i].checkAt;
+            if (g_dev[i].chan != CHAN_BT && g_dev[i].lostAt && g_dev[i].lostAt + DROP_MS < next) next = g_dev[i].lostAt + DROP_MS;
+        }
         HANDLE ws[MAX_CHANS + 1];
         int nw = 0;
         for (int c = 0; c < g_nch; c++) {
@@ -512,12 +546,13 @@ static DWORD WINAPI battery_thread(LPVOID unused)
         for (int c = g_nch - 1; c >= 0; c--) {           /* finish every read: take what arrived, cancel the rest */
             Chan *ch = &g_ch[c];
             DWORD n = 0;
-            if (!ch->reading) { close_chan(c); continue; }
+            if (!ch->reading) { close_chan(c); chansAt = GetTickCount64() + 2000; continue; }
             if (WaitForSingleObject(ch->ev, 0) != WAIT_OBJECT_0) CancelIo(ch->h);
             if (GetOverlappedResult(ch->h, &ch->ov, &n, TRUE)) {
                 if (n >= 4) { g_chanNow = c; on_report(ch->buf); g_chanNow = -1; }
             } else if (GetLastError() != ERROR_OPERATION_ABORTED) {
-                close_chan(c);                            /* unplugged */
+                close_chan(c);                            /* unplugged, or a USB hiccup: look again soon */
+                chansAt = GetTickCount64() + 2000;
             }
         }
     }

@@ -18,6 +18,9 @@
 #include "jigrack.h"
 #include "resource.h"
 #include "version.h"
+#include <dbt.h>
+#include <wtsapi32.h>
+#pragma comment(lib, "wtsapi32.lib")
 #pragma comment(lib, "user32.lib")
 #pragma comment(lib, "gdi32.lib")
 #pragma comment(lib, "shell32.lib")
@@ -67,6 +70,17 @@ static NOTIFYICONDATAW g_nid;
 static HICON g_icon;
 static UINT g_taskbarCreated;
 Devices g_devices;                                  /* the battery thread's last report */
+static HDEVNOTIFY g_hidNotify;
+static const GUID GUID_HID_INTERFACE = { 0x4D1E55B2, 0xF16F, 0x11CF, { 0x88, 0xCB, 0x00, 0x11, 0x11, 0x00, 0x00, 0x30 } };
+
+/* Something that can leave a receiver lost or a device unfound (an unlock, a wake, a device plugged in or out):
+   look for the battery devices again in 3 s, once things have settled (each new event pushes it back). */
+static void battery_rescan_soon(HWND hwnd, const char *why)
+{
+    if (!g_set.batteryOn) return;
+    trace("battery: rescan soon (%s)", why);
+    SetTimer(hwnd, TIMER_BATTERY_SCAN, 3000, NULL);
+}
 
 /* The battery meter of the lowest device when the battery jig is on, "show the meter" is on and there is a device;
    the Jig Rack icon otherwise. */
@@ -267,6 +281,12 @@ static LRESULT CALLBACK wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         hotcorner_init(g_inst, hwnd);
         hotcorner_apply();
         battery_start(hwnd);
+        WTSRegisterSessionNotification(hwnd, NOTIFY_FOR_THIS_SESSION);   /* unlock: rescan the battery devices */
+        {                                                   /* HID devices coming and going: the same */
+            DEV_BROADCAST_DEVICEINTERFACE_W f = { sizeof f, DBT_DEVTYP_DEVICEINTERFACE };
+            f.dbcc_classguid = GUID_HID_INTERFACE;
+            g_hidNotify = RegisterDeviceNotificationW(hwnd, &f, DEVICE_NOTIFY_WINDOW_HANDLE);
+        }
         downloads_init(g_inst);
         downloads_apply();
         trayicons_sweep(TRUE);
@@ -311,13 +331,26 @@ static LRESULT CALLBACK wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         if (wp == TIMER_CORNER) hotcorner_tick();
         else if (wp == TIMER_WORKSPACE) workspace_tick();
         else if (wp == TIMER_WEEKDAY) weekday_refresh(hwnd);
+        else if (wp == TIMER_BATTERY_SCAN) { KillTimer(hwnd, TIMER_BATTERY_SCAN); battery_refresh(); }
         return 0;
     case WM_TIMECHANGE:                                     /* the clock or the time zone changed */
         weekday_refresh(hwnd);
         break;
     case WM_POWERBROADCAST:                                 /* awake again: it may be another day */
-        if (wp == PBT_APMRESUMEAUTOMATIC || wp == PBT_APMRESUMESUSPEND) weekday_refresh(hwnd);
+        if (wp == PBT_APMRESUMEAUTOMATIC || wp == PBT_APMRESUMESUSPEND) {
+            weekday_refresh(hwnd);
+            battery_rescan_soon(hwnd, "awake");
+        }
         break;
+    case WM_WTSSESSION_CHANGE:                              /* unlocked, or back at the console: USB may have reset */
+        if (wp == WTS_SESSION_UNLOCK) battery_rescan_soon(hwnd, "unlocked");
+        else if (wp == WTS_CONSOLE_CONNECT || wp == WTS_REMOTE_CONNECT) battery_rescan_soon(hwnd, "session connected");
+        break;
+    case WM_DEVICECHANGE:                                   /* a HID device (receiver, mouse, keyboard) came or went */
+        if ((wp == DBT_DEVICEARRIVAL || wp == DBT_DEVICEREMOVECOMPLETE) && lp &&
+            ((DEV_BROADCAST_HDR *)lp)->dbch_devicetype == DBT_DEVTYP_DEVICEINTERFACE)
+            battery_rescan_soon(hwnd, wp == DBT_DEVICEARRIVAL ? "a device arrived" : "a device left");
+        return TRUE;
     case WM_SETTINGCHANGE:                                  /* the taskbar's settings (which taskbars show apps) */
         if (lp && !wcscmp((const wchar_t *)lp, L"TraySettings")) downloads_apply();
         if (lp && (!wcscmp((const wchar_t *)lp, L"ImmersiveColorSet") || !wcscmp((const wchar_t *)lp, L"intl")))
@@ -336,6 +369,9 @@ static LRESULT CALLBACK wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         if (g_alertShown) Shell_NotifyIconW(NIM_DELETE, &g_alert);
         trayicons_stop();
         KillTimer(hwnd, TIMER_WEEKDAY);
+        KillTimer(hwnd, TIMER_BATTERY_SCAN);
+        WTSUnRegisterSessionNotification(hwnd);
+        if (g_hidNotify) UnregisterDeviceNotification(g_hidNotify);
         if (g_icon) DestroyIcon(g_icon);
         if (g_dayIcon) DestroyIcon(g_dayIcon);
         PostQuitMessage(0);

@@ -160,6 +160,7 @@ typedef struct {
 #define TIMER_CORNER 2
 #define TIMER_WORKSPACE 3
 #define TIMER_WEEKDAY 4
+#define TIMER_BATTERY_SCAN 5
 void weekday_text(const SYSTEMTIME *t, wchar_t *out, int cch);   /* main.c: "WED", the user's short day name */
 void weekday_apply(HWND hwnd);                       /* main.c: its switch changed: on or off now */
 
