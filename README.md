@@ -48,8 +48,9 @@ countdowns can warn you when any device is that low (see below).
 One thread does the work while it's on. It keeps every Logitech receiver and cable open, so the devices' own battery
 events, and the receiver's notices of a device connecting or dropping, show up at once; a backstop check (one
 20-byte request and its reply) runs every 5 s per device, every 30 s for one that's asleep. It looks for receivers
-plugged in or out every 15 s, and searches every slot without a device every 3 minutes. Turned off, it does nothing
-at all.
+plugged in or out every 15 s, and searches every slot without a device every 3 minutes, and again 3 s after you
+unlock the PC, it wakes from sleep, or a USB input device (a receiver, mouse or keyboard) arrives or leaves. Turned
+off, it does nothing at all.
 
 For Bluetooth, Windows does the reading: it keeps each paired device's battery level as a device property
 (`{104EA319-6EE2-4701-BD47-8DDBF425BBE5} 2`), which Jig Rack reads with the configuration manager once a minute
