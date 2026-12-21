@@ -1202,8 +1202,8 @@ static INT_PTR CALLBACK tray_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
             g_set.traySecurity = on;
             save_and_apply(0);
             if (!g_snapshot) {
-                if (on) trayicons_sweep(TRUE); else trayicons_shield_back();
-                security_refresh(tray_window(), FALSE);
+                security_refresh();
+                if (!on) trayicons_shield_back();
             }
             return TRUE;
         case IDC_TI_WEEKDAY:

@@ -230,9 +230,9 @@ off until you turn it on; every change shows at once:
 - **Show new apps' tray icons**: an icon Windows hasn't been told about is turned on as soon as it appears. Icons
   you've turned on or off yourself in Windows' Other system tray icons stay as you set them, so that's where you
   hide one.
-- **Security alert**: Windows Security's shield stays off the taskbar, and a warning icon appears only while
-  Windows Security reports a problem (antivirus, firewall, updates...), saying what in its tooltip. Click it to open
-  Windows Security.
+- **Security alert**: Windows Security's own shield is on the taskbar only while Windows Security reports a problem
+  (antivirus, firewall, updates...), and hidden while all is well. Jig Rack checks again every minute as well as
+  when Windows says the status changed.
 
 To have the icons you hide gone completely rather than behind the ^, turn off **Hidden icon menu** in Windows'
 taskbar settings.
@@ -240,8 +240,8 @@ taskbar settings.
 Under the hood: each icon is a record in `HKCU\Control Panel\NotifyIconSettings`, whose `IsPromoted` value is 1
 (shown), 0 (hidden) or missing (not decided, so hidden); Explorer applies a change at once, and Windows' own
 Settings page does nothing more than write it. Jig Rack sets that value and never deletes a record. It watches the
-records with Windows' registry change notification and Windows Security with its own change notification; nothing
-is polled.
+records with Windows' registry change notification, and Windows Security with its own change notification and a
+check once a minute (a status Windows reports wrongly at sign-in may never be followed by a change notice).
 
 ### Weekday
 
