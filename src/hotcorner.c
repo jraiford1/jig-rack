@@ -1063,10 +1063,12 @@ static void test_downloads(void)
     EXPECT(di != NULL, "weekday: its tray icon is drawn");
 
     const wchar_t *app = L"C:\\Program Files\\App\\app.exe", *shield = L"C:\\Windows\\System32\\SecurityHealthSystray.exe";
-    EXPECT(trayicons_want(app, -1, 1, 0) == 1 && trayicons_want(app, 0, 1, 0) == -1 && trayicons_want(app, 1, 1, 0) == -1 &&
-           trayicons_want(app, -1, 0, 1) == -1 && trayicons_want(shield, 1, 1, 1) == 0 && trayicons_want(shield, 0, 0, 1) == -1 &&
-           trayicons_want(shield, 1, 1, 0) == -1 && trayicons_want(shield, -1, 1, 0) == 1,
-           "tray icons: new ones shown, Windows' own choices kept, the shield hidden only with the security alert");
+    EXPECT(trayicons_want(app, -1, 1, 0, 0) == 1 && trayicons_want(app, 0, 1, 0, 0) == -1 && trayicons_want(app, 1, 1, 0, 0) == -1 &&
+           trayicons_want(app, -1, 0, 1, 1) == -1 && trayicons_want(shield, 1, 1, 0, 0) == -1 && trayicons_want(shield, -1, 1, 0, 0) == 1,
+           "tray icons: new ones shown, Windows' own choices kept");
+    EXPECT(trayicons_want(shield, 1, 0, 1, 0) == 0 && trayicons_want(shield, -1, 0, 1, 0) == 0 && trayicons_want(shield, 0, 0, 1, 0) == -1 &&
+           trayicons_want(shield, 0, 0, 1, 1) == 1 && trayicons_want(shield, -1, 0, 1, 1) == 1 && trayicons_want(shield, 1, 0, 1, 1) == -1,
+           "tray icons: with the security alert, the shield shown only while Windows Security reports a problem");
     if (di) DestroyIcon(di);
 }
 

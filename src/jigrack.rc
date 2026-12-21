@@ -120,7 +120,7 @@ EXSTYLE WS_EX_CONTROLPARENT
 FONT 9, "Segoe UI", 400, 0, 0x1
 BEGIN
     AUTOCHECKBOX    "&Show new apps' tray icons", IDC_TI_SHOWNEW, 7, 8, 280, 10
-    AUTOCHECKBOX    "Security &alert: a warning icon only when Windows Security needs attention", IDC_TI_SECURITY, 7, 26, 380, 10
+    AUTOCHECKBOX    "Security &alert: Windows Security's shield only when it needs attention", IDC_TI_SECURITY, 7, 26, 380, 10
     AUTOCHECKBOX    "Show the &day of the week (WED)", IDC_TI_WEEKDAY, 7, 44, 280, 10
 END
 

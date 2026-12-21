@@ -4,8 +4,8 @@
  * Windows 11 hides a new app's tray icon behind the ^ until it's turned on in Settings, so a program can run
  * unnoticed. Two switches, each on its own:
  *   - Show new apps' tray icons: an icon Windows hasn't been told about is turned on.
- *   - Security alert: Windows Security's shield is kept off, and Jig Rack shows its own warning icon only while
- *     Windows Security reports a problem (antivirus, firewall, updates...); clicking it opens Windows Security.
+ *   - Security alert: Windows Security's own shield is shown only while Windows Security reports a problem
+ *     (antivirus, firewall, updates...), and hidden while all is well. Jig Rack draws no icon of its own.
  * To hide an icon, turn it off in Windows' own Other system tray icons (with Hidden icon menu off it's gone);
  * Jig Rack leaves those choices alone.
  *
@@ -14,7 +14,8 @@
  * change at once; Windows' Settings page does nothing more than write them. Jig Rack never deletes a record.
  *
  * What it watches: the records (Windows' registry change notification, so a new app's icon is set as soon as
- * Explorer writes its record) and Windows Security's status (its own change notification). No polling. */
+ * Explorer writes its record) and Windows Security's status (its own change notification, and once a minute besides,
+ * since a status Windows reports wrongly at sign-in may never be followed by a change notice). */
 #include "jigrack.h"
 #include <shlwapi.h>
 #include <wscapi.h>
@@ -32,9 +33,9 @@ static BOOL is_shield(const wchar_t *exePath)
     return !_wcsicmp(PathFindFileNameW(exePath), SHIELD_EXE);
 }
 
-int trayicons_want(const wchar_t *exePath, int current, BOOL showNew, BOOL security)
+int trayicons_want(const wchar_t *exePath, int current, BOOL showNew, BOOL security, BOOL problem)
 {
-    if (security && is_shield(exePath)) return current == 0 ? -1 : 0;
+    if (security && is_shield(exePath)) return current == (problem != 0) ? -1 : problem != 0;
     return showNew && current < 0 ? 1 : -1;                         /* only undecided ones: Windows' choices stay */
 }
 
@@ -68,12 +69,14 @@ static BOOL set_promoted(HKEY k, const wchar_t *exe, DWORD v, BOOL write)
     return TRUE;
 }
 
+static BOOL g_problem;                                              /* Windows Security reported a problem */
+
 typedef struct { BOOL write; int changed; } SweepCtx;
 
 static void sweep_one(HKEY k, const wchar_t *exe, int current, void *p)
 {
     SweepCtx *c = p;
-    int want = trayicons_want(exe, current, g_set.trayShowNew, g_set.traySecurity);
+    int want = trayicons_want(exe, current, g_set.trayShowNew, g_set.traySecurity, g_problem);
     if (want >= 0 && set_promoted(k, exe, (DWORD)want, c->write)) c->changed++;
 }
 
@@ -164,4 +167,19 @@ BOOL trayicons_security_problem(wchar_t *what, int cch)
         wcscat_s(what, cch, ps[i].name);
     }
     return what[0] != 0;
+}
+
+/* The shield shown while Windows Security reports a problem, hidden while all is well. Logged when that changes. */
+void security_refresh(void)
+{
+    static wchar_t last[160] = L"-";                                 /* "-": not checked yet */
+    wchar_t what[160] = L"";
+    if (!g_set.traySecurity) { g_problem = FALSE; wcscpy_s(last, ARRAYSIZE(last), L"-"); return; }
+    g_problem = trayicons_security_problem(what, ARRAYSIZE(what));
+    if (wcscmp(what, last)) {
+        if (g_problem) trace("security: Windows Security: %ls need%s attention; its shield shown", what, wcschr(what, L',') ? "" : "s");
+        else trace("security: all well; Windows Security's shield hidden");
+        wcscpy_s(last, ARRAYSIZE(last), what);
+    }
+    trayicons_sweep(TRUE);
 }
